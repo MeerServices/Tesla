@@ -1,49 +1,52 @@
 package nl.meerservices.tesla;
 
+import android.Manifest;
 import android.app.Activity;
 import android.content.Intent;
-import android.net.VpnService;
+import android.content.SharedPreferences;
+import android.media.projection.MediaProjectionManager;
+import android.os.Build;
 import android.os.Bundle;
-import android.provider.Settings;
-import android.view.WindowManager;
+import android.text.InputType;
 import android.widget.Button;
+import android.widget.EditText;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
-import java.net.Inet4Address;
-import java.net.InetAddress;
-import java.net.NetworkInterface;
-import java.util.Arrays;
-import java.util.Collections;
 
 public class MainActivity extends Activity {
-    private TextView status, adressen, log;
+    private TextView status;
+    private EditText code;
     private Button knop;
+    private SharedPreferences bewaard;
 
     @Override protected void onCreate(Bundle b) {
         super.onCreate(b);
-        getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        bewaard = getSharedPreferences("spiegel", MODE_PRIVATE);
         int r = (int) (20 * getResources().getDisplayMetrics().density);
         LinearLayout l = new LinearLayout(this);
         l.setOrientation(LinearLayout.VERTICAL);
         l.setPadding(r, r, r, r);
-        tekst(l, 26, "Tesla Test 0.2");
-        tekst(l, 16, "1. Zet je hotspot aan en verbind de Tesla ermee via wifi.\n2. Tik op Start.\n3. Open geparkeerd in de Tesla de adressen hieronder, een voor een.");
+        tekst(l, 26, "Tesla Spiegel 1.0");
+        tekst(l, 16, "1. Zet je hotspot en mobiele data aan en verbind de Tesla met je hotspot.\n2. Open in de Tesla: meerservices.github.io/Tesla/spiegel.html\n3. Typ hieronder de koppelcode van de Tesla. Dat hoeft maar een keer.\n4. Tik op Start en kies het hele scherm.");
+        code = new EditText(this);
+        code.setHint("Koppelcode");
+        code.setTextSize(24);
+        code.setSingleLine(true);
+        code.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
+        code.setText(bewaard.getString("code", ""));
+        l.addView(code);
         knop = new Button(this);
+        knop.setTextSize(20);
         knop.setOnClickListener(v -> wissel());
         l.addView(knop);
-        Button h = new Button(this);
-        h.setText("Hotspotinstellingen");
-        h.setOnClickListener(v -> startActivity(new Intent(Settings.ACTION_WIRELESS_SETTINGS)));
-        l.addView(h);
-        status = tekst(l, 18, "");
-        adressen = tekst(l, 20, "");
-        adressen.setTextIsSelectable(true);
-        log = tekst(l, 14, "");
+        status = tekst(l, 20, "");
+        tekst(l, 14, "Alles op je scherm is in de auto te zien, ook meldingen. Geluid gaat via bluetooth. Gebruik dit alleen als je geparkeerd staat.");
         ScrollView s = new ScrollView(this);
         s.setFitsSystemWindows(true);
         s.addView(l);
         setContentView(s);
+        if (Build.VERSION.SDK_INT >= 33) requestPermissions(new String[] { Manifest.permission.POST_NOTIFICATIONS }, 2);
     }
 
     private TextView tekst(LinearLayout l, int maat, String t) {
@@ -55,32 +58,28 @@ public class MainActivity extends Activity {
         return v;
     }
 
-    @Override protected void onResume() { super.onResume(); TestVpn.gewijzigd = () -> runOnUiThread(this::toon); toon(); }
-    @Override protected void onPause() { TestVpn.gewijzigd = null; super.onPause(); }
+    @Override protected void onResume() { super.onResume(); SpiegelService.gewijzigd = () -> runOnUiThread(this::toon); toon(); }
+    @Override protected void onPause() { SpiegelService.gewijzigd = null; super.onPause(); }
 
     private void wissel() {
-        if (TestVpn.actief) { startService(new Intent(this, TestVpn.class).setAction(TestVpn.STOP)); return; }
-        Intent vraag = VpnService.prepare(this);
-        if (vraag != null) startActivityForResult(vraag, 1); else onActivityResult(1, RESULT_OK, null);
+        if (SpiegelService.actief) { stopService(new Intent(this, SpiegelService.class)); return; }
+        String c = Sleutel.schoon(code.getText().toString());
+        if (c.length() != 10) { status.setText("De koppelcode heeft 10 tekens."); return; }
+        bewaard.edit().putString("code", c.substring(0, 5) + "-" + c.substring(5)).apply();
+        startActivityForResult(getSystemService(MediaProjectionManager.class).createScreenCaptureIntent(), 1);
     }
 
-    @Override protected void onActivityResult(int code, int uitkomst, Intent data) {
-        if (uitkomst == RESULT_OK) startService(new Intent(this, TestVpn.class));
-        else TestVpn.regel("Geen toestemming voor de VPN.");
+    @Override protected void onActivityResult(int verzoek, int uitkomst, Intent data) {
+        super.onActivityResult(verzoek, uitkomst, data);
+        if (verzoek != 1) return;
+        if (uitkomst != RESULT_OK || data == null) { status.setText("Geen toestemming om het scherm te delen."); return; }
+        startForegroundService(new Intent(this, SpiegelService.class)
+            .putExtra(SpiegelService.CODE, bewaard.getString("code", "")).putExtra(SpiegelService.UITKOMST, data));
     }
 
     private void toon() {
-        knop.setText(TestVpn.actief ? "Stop" : "Start");
-        status.setText(TestVpn.actief ? "Actief" : "Staat uit");
-        StringBuilder t = new StringBuilder("Adressen voor de Tesla:\n");
-        for (String a : TestVpn.ADRESSEN) t.append("http://").append(a).append(":").append(TestVpn.poort).append("\n");
-        try {
-            for (NetworkInterface n : Collections.list(NetworkInterface.getNetworkInterfaces()))
-                for (InetAddress a : Collections.list(n.getInetAddresses()))
-                    if (a instanceof Inet4Address && a.isSiteLocalAddress() && !Arrays.asList(TestVpn.ADRESSEN).contains(a.getHostAddress()))
-                        t.append("http://").append(a.getHostAddress()).append(":").append(TestVpn.poort).append("  (").append(n.getName()).append(")\n");
-        } catch (Exception ignored) { }
-        adressen.setText(t);
-        log.setText(TestVpn.log());
+        knop.setText(SpiegelService.actief ? "Stop" : "Start");
+        code.setEnabled(!SpiegelService.actief);
+        status.setText(SpiegelService.status);
     }
 }

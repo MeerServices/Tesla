@@ -1,0 +1,166 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tesla Spiegel</title>
+<style>
+:root{color-scheme:dark}*{box-sizing:border-box}[hidden]{display:none!important}
+html,body{height:100%;margin:0;overflow:hidden;background:#000;color:#eaf1ef;font:22px/1.45 system-ui,Roboto,Arial,sans-serif}
+#wacht{position:absolute;inset:0;overflow:auto;padding:36px;background:#101716}
+h1{font-size:34px;margin:0 0 8px}p{margin:12px 0;color:#a0b2ae}ol{margin:16px 0;padding-left:28px}li{margin:8px 0}
+#code{font-size:min(84px,13vw);font-weight:600;letter-spacing:.06em;color:#63d2ba;line-height:1.3;white-space:nowrap}
+#stand{font-size:26px;font-weight:600;color:#eaf1ef}
+button,a.knop{display:inline-flex;align-items:center;font:inherit;min-height:60px;padding:0 24px;margin:8px 12px 8px 0;border-radius:14px;border:1px solid #30403d;background:#1a2422;color:inherit;text-decoration:none}
+video{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;background:#000}
+#balk{position:absolute;left:0;right:0;bottom:0;padding:12px 20px;background:rgba(16,23,22,.92)}
+#cijfers,#servers{font-size:18px;font-variant-numeric:tabular-nums}
+</style>
+</head>
+<body>
+<video id="beeld" autoplay muted playsinline></video>
+<div id="wacht">
+  <h1>Tesla Spiegel</h1>
+  <p id="stand" role="status">Voorbereiden…</p>
+  <div id="code"></div>
+  <ol>
+    <li>Verbind de Tesla met de hotspot van je telefoon.</li>
+    <li>Open de app Tesla Spiegel op je telefoon.</li>
+    <li>Typ daar deze koppelcode. Dat hoeft maar een keer.</li>
+    <li>Tik op Start en kies het hele scherm.</li>
+  </ol>
+  <p>Gebruik dit alleen als je geparkeerd staat.</p>
+  <button id="nieuw">Nieuwe koppelcode</button><a class="knop" href="./">Startscherm</a>
+  <p id="servers"></p>
+</div>
+<div id="balk" hidden>
+  <button id="vol">Volledig scherm</button><a class="knop" href="./">Startscherm</a>
+  <p id="cijfers"></p>
+</div>
+<script>
+"use strict";
+const $ = i => document.getElementById(i), zeg = t => $("stand").textContent = t;
+const SERVERS = ["wss://broker.emqx.io:8084/mqtt", "wss://broker.hivemq.com:8884/mqtt", "wss://public:public@public.cloud.shiftr.io/mqtt"];
+const enc = new TextEncoder(), dec = new TextDecoder();
+
+/* Heel kleine MQTT-client, alleen om de twee browsers aan elkaar voor te stellen. */
+function lengte(n) { const r = []; do { let b = n % 128; n = Math.floor(n / 128); r.push(n ? b | 128 : b); } while (n); return r; }
+function tekst(s) { const b = enc.encode(s); return [b.length >> 8, b.length & 255, ...b]; }
+function pakket(type, inhoud) { return new Uint8Array([type, ...lengte(inhoud.length), ...inhoud]); }
+const contact = {};
+function toonContact() {
+  const op = Object.keys(contact).filter(k => contact[k]);
+  $("servers").textContent = "Hulpservers: " + (op.length ? op.join(", ") : "nog geen");
+}
+function postbus(volledig, onderwerp, ontvang, op) {       // blijft verbonden en herstelt zichzelf
+  const u = new URL(volledig), naam = u.username, geheim = u.password, host = u.hostname.split(".").slice(-2)[0];
+  u.username = u.password = ""; let ws = null, klaar = false;
+  function verbind() {
+    ws = new WebSocket(u.href, "mqtt"); ws.binaryType = "arraybuffer"; klaar = false;
+    const w = ws; let buf = new Uint8Array(0), slag = 0;
+    const t = setTimeout(() => !klaar && w.close(), 10000);
+    w.onopen = () => w.send(pakket(0x10, [...tekst("MQTT"), 4, naam ? 0xc2 : 2, 0, 60, ...tekst("tt" + Math.random().toString(36).slice(2, 12)), ...(naam ? [...tekst(naam), ...tekst(geheim)] : [])]));
+    w.onclose = () => { clearTimeout(t); clearInterval(slag); klaar = false; contact[host] = false; toonContact(); setTimeout(verbind, 3000); };
+    w.onmessage = e => {
+      const d = new Uint8Array(e.data), n = new Uint8Array(buf.length + d.length); n.set(buf); n.set(d, buf.length); buf = n;
+      for (;;) {
+        if (buf.length < 2) return;
+        let l = 0, m = 1, p = 1, b;
+        do { if (p >= buf.length) return; b = buf[p++]; l += (b & 127) * m; m *= 128; } while (b & 128);
+        if (buf.length < p + l) return;
+        const type = buf[0] >> 4, in_ = buf.slice(p, p + l); buf = buf.slice(p + l);
+        if (type === 2) { if (in_[1] !== 0) return w.close(); w.send(pakket(0x82, [0, 1, ...tekst(onderwerp), 0])); }
+        else if (type === 9) {
+          if (in_[2] === 0x80) return w.close();
+          klaar = true; contact[host] = true; toonContact(); op();
+          slag = setInterval(() => w.readyState === 1 && w.send(new Uint8Array([0xc0, 0])), 20000);
+        } else if (type === 3) ontvang(dec.decode(in_.slice(2 + in_[0] * 256 + in_[1])));
+      }
+    };
+  }
+  verbind();
+  return (naar, t) => { if (klaar && ws.readyState === 1) ws.send(pakket(0x30, [...tekst(naar), ...enc.encode(t)])); };
+}
+const verzameld = pc => new Promise(r => {
+  if (pc.iceGatheringState === "complete") return r();
+  pc.addEventListener("icegatheringstatechange", () => pc.iceGatheringState === "complete" && r()); setTimeout(r, 3000);
+});
+
+/* Koppelcode: hieruit volgen het kanaal en de sleutel. Zonder de code kan niemand meekijken. */
+const ABC = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789", BEWAAR = "tesla-spiegel-code";
+const nieuweCode = () => [...crypto.getRandomValues(new Uint8Array(10))].map(b => ABC[b % 32]).join("");
+function haalCode() {
+  let c = null; try { c = localStorage.getItem(BEWAAR); } catch (e) {}
+  if (!/^[A-Z0-9]{10}$/.test(c || "")) { c = nieuweCode(); bewaarCode(c); }
+  return c;
+}
+function bewaarCode(c) { try { localStorage.setItem(BEWAAR, c); } catch (e) {} }
+async function maakSleutel(code) {
+  const b = await crypto.subtle.importKey("raw", enc.encode(code), "PBKDF2", false, ["deriveBits"]);
+  const r = new Uint8Array(await crypto.subtle.deriveBits({ name: "PBKDF2", hash: "SHA-256", salt: enc.encode("meertesla-1"), iterations: 200000 }, b, 384));
+  return { aes: await crypto.subtle.importKey("raw", r.slice(0, 32), "AES-GCM", false, ["encrypt", "decrypt"]),
+    kanaal: "meertesla/" + [...r.slice(32)].map(x => x.toString(16).padStart(2, "0")).join("") };
+}
+const door = async (d, s) => new Uint8Array(await new Response(new Blob([d]).stream().pipeThrough(s)).arrayBuffer());
+async function dicht(k, obj) {
+  const iv = crypto.getRandomValues(new Uint8Array(12)), d = await door(enc.encode(JSON.stringify(obj)), new CompressionStream("deflate-raw"));
+  return btoa(String.fromCharCode(...iv, ...new Uint8Array(await crypto.subtle.encrypt({ name: "AES-GCM", iv }, k.aes, d))));
+}
+async function openMaken(k, t) {
+  const a = Uint8Array.from(atob(t), c => c.charCodeAt(0));
+  const d = await crypto.subtle.decrypt({ name: "AES-GCM", iv: a.slice(0, 12) }, k.aes, a.slice(12));
+  return JSON.parse(dec.decode(await door(d, new DecompressionStream("deflate-raw"))));
+}
+
+let pc = null, ronde = "", aanbod = null, k = null, routes = [];
+async function post(obj) { const t = await dicht(k, obj); routes.forEach(f => f(k.kanaal + "/tel", t)); }
+function wacht(t) { $("wacht").hidden = false; $("balk").hidden = true; zeg(t); }
+async function ontvang(t) {
+  let m; try { m = await openMaken(k, t); } catch (e) { return; }
+  if (m.soort === "hallo") {
+    if (m.id !== ronde) { ronde = m.id; bied().catch(e => wacht("Mislukt: " + e.message)); }
+    else if (aanbod && pc.signalingState === "have-local-offer") post(aanbod);
+  } else if (m.id !== ronde || !pc) return;
+  else if (m.soort === "antwoord" && pc.signalingState === "have-local-offer") pc.setRemoteDescription({ type: "answer", sdp: m.sdp }).catch(e => wacht("Mislukt: " + e.message));
+  else if (m.soort === "stop") { pc.close(); pc = null; wacht("Je telefoon is gestopt. Tik daar op Start om verder te gaan."); }
+}
+async function bied() {
+  if (pc) pc.close();
+  aanbod = null; const id = ronde, p = pc = new RTCPeerConnection({ iceServers: [] }), tr = p.addTransceiver("video", { direction: "recvonly" });
+  wacht("Telefoon gevonden. Verbinden…");
+  try {
+    const c = RTCRtpReceiver.getCapabilities("video").codecs, h = x => /h264/i.test(x.mimeType);
+    tr.setCodecPreferences([...c.filter(h), ...c.filter(x => !h(x))]);
+  } catch (e) {}
+  try { tr.receiver.jitterBufferTarget = 0; } catch (e) {}
+  p.ontrack = e => { $("beeld").srcObject = new MediaStream([e.track]); $("beeld").play().catch(() => {}); };
+  p.onconnectionstatechange = () => {
+    if (p !== pc) return;
+    if (p.connectionState === "connected") { $("wacht").hidden = true; toonBalk(); }
+    else if (p.connectionState === "disconnected") wacht("Verbinding hapert…");
+    else if (p.connectionState === "failed") wacht("Verbinding weg. Je telefoon zoekt opnieuw…");
+  };
+  await p.setLocalDescription(await p.createOffer()); await verzameld(p);
+  if (p === pc) post(aanbod = { soort: "aanbod", id, sdp: p.localDescription.sdp });
+}
+let balkTijd = 0;
+function toonBalk() { $("balk").hidden = false; clearTimeout(balkTijd); balkTijd = setTimeout(() => $("balk").hidden = true, 5000); }
+$("beeld").onclick = toonBalk;
+$("vol").onclick = () => document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen().catch(() => {});
+setInterval(async () => {
+  if (!pc || $("balk").hidden) return;
+  const s = await pc.getStats(); let v = null, rtt = null;
+  s.forEach(x => { if (x.type === "inbound-rtp" && x.kind === "video") v = x; if (x.type === "candidate-pair" && x.nominated && x.currentRoundTripTime !== undefined) rtt = x.currentRoundTripTime; });
+  const c = v && v.codecId && s.get(v.codecId);
+  $("cijfers").textContent = v ? (v.framesPerSecond || 0) + " beelden per seconde, " + (v.frameWidth || "?") + " × " + (v.frameHeight || "?") + (c ? ", " + c.mimeType.slice(6) : "") + (rtt === null ? "" : ", " + Math.round(rtt * 1000) + " ms") : "";
+}, 1000);
+$("nieuw").onclick = () => { if (confirm("Weet je het zeker? Je moet de nieuwe code dan weer op je telefoon typen.")) { bewaarCode(nieuweCode()); location.reload(); } };
+(async () => {
+  const code = haalCode(); $("code").textContent = code.slice(0, 5) + "-" + code.slice(5);
+  k = await maakSleutel(code); zeg("Hulpservers zoeken…");
+  const op = () => { if (!pc) zeg("Klaar. Wacht op je telefoon."); };
+  routes = SERVERS.map(u => postbus(u, k.kanaal + "/auto", ontvang, op));
+})().catch(e => zeg("Mislukt: " + e.message));
+</script>
+</body>
+</html>

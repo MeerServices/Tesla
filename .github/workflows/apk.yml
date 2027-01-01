@@ -2,7 +2,7 @@ name: APK
 on:
   push:
     branches: [main]
-    paths: ["app/**", "build.gradle", "settings.gradle", ".github/workflows/apk.yml"]
+    paths: ["app/**", "build.gradle", "settings.gradle", "gradle.properties", ".github/workflows/apk.yml"]
 permissions:
   contents: write
 jobs:
@@ -19,8 +19,8 @@ jobs:
         with: { path: ~/.android/debug.keystore, key: testsleutel-1 }
       - run: gradle :app:assembleDebug --no-daemon
       - run: |
-          cp app/build/outputs/apk/debug/app-debug.apk tesla-test.apk
-          gh release view test >/dev/null 2>&1 || gh release create test --prerelease --title "Tesla Test" --notes "Testapp voor de verbinding tussen telefoon en Tesla."
-          gh release upload test tesla-test.apk --clobber
+          cp app/build/outputs/apk/debug/app-debug.apk tesla-spiegel.apk
+          gh release view spiegel >/dev/null 2>&1 || gh release create spiegel --prerelease --title "Tesla Spiegel" --notes "Toont het scherm van je Android-telefoon in de Tesla-browser."
+          gh release upload spiegel tesla-spiegel.apk --clobber
         env:
           GH_TOKEN: ${{ github.token }}
