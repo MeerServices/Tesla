@@ -42,19 +42,20 @@ a{color:#63d2ba}
 <script>
 "use strict";
 const $ = i => document.getElementById(i), zeg = t => $("stand").textContent = t;
-const SERVERS = ["wss://broker.emqx.io:8084/mqtt", "wss://test.mosquitto.org:8081/mqtt"];
+const SERVERS = ["wss://broker.emqx.io:8084/mqtt", "wss://broker.hivemq.com:8884/mqtt", "wss://public:public@public.cloud.shiftr.io/mqtt", "wss://mqtt.eclipseprojects.io/mqtt"];
 const enc = new TextEncoder(), dec = new TextDecoder();
 
 /* Heel kleine MQTT-client, alleen om de twee browsers aan elkaar voor te stellen. */
 function lengte(n) { const r = []; do { let b = n % 128; n = Math.floor(n / 128); r.push(n ? b | 128 : b); } while (n); return r; }
 function tekst(s) { const b = enc.encode(s); return [b.length >> 8, b.length & 255, ...b]; }
 function pakket(type, inhoud) { return new Uint8Array([type, ...lengte(inhoud.length), ...inhoud]); }
-function postbus(url, onderwerp, ontvang) {
+function postbus(volledig, onderwerp, ontvang) {
+  const u = new URL(volledig), naam = u.username, geheim = u.password; u.username = u.password = ""; const url = u.href;   // openbare gastlogin
   return new Promise((klaar, mis) => {
     const ws = new WebSocket(url, "mqtt"); ws.binaryType = "arraybuffer";
     let buf = new Uint8Array(0);
     const t = setTimeout(() => { ws.close(); mis(new Error("geen antwoord")); }, 8000);
-    ws.onopen = () => ws.send(pakket(0x10, [...tekst("MQTT"), 4, 2, 0, 60, ...tekst("tt" + Math.random().toString(36).slice(2, 12))]));
+    ws.onopen = () => ws.send(pakket(0x10, [...tekst("MQTT"), 4, naam ? 0xc2 : 2, 0, 60, ...tekst("tt" + Math.random().toString(36).slice(2, 12)), ...(naam ? [...tekst(naam), ...tekst(geheim)] : [])]));
     ws.onerror = () => { clearTimeout(t); mis(new Error("geen verbinding")); };
     ws.onmessage = e => {
       const d = new Uint8Array(e.data), n = new Uint8Array(buf.length + d.length); n.set(buf); n.set(d, buf.length); buf = n;
