@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="bediening">Tesla Spiegel bediening</string>
+    <string name="bediening_uitleg">Hiermee bedien je deze telefoon door het scherm van je Tesla aan te raken, zolang Tesla Spiegel verbonden is. De app leest geen schermtekst en geen toetsen.</string>
+</resources>

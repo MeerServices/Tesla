@@ -5,8 +5,10 @@ import android.app.Activity;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.media.projection.MediaProjectionManager;
+import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
+import android.provider.Settings;
 import android.text.InputType;
 import android.widget.Button;
 import android.widget.EditText;
@@ -18,6 +20,7 @@ public class MainActivity extends Activity {
     private TextView status;
     private EditText code;
     private Button knop;
+    private TextView bediening;
     private SharedPreferences bewaard;
 
     @Override protected void onCreate(Bundle b) {
@@ -27,7 +30,7 @@ public class MainActivity extends Activity {
         LinearLayout l = new LinearLayout(this);
         l.setOrientation(LinearLayout.VERTICAL);
         l.setPadding(r, r, r, r);
-        tekst(l, 26, "Tesla Spiegel 1.0");
+        tekst(l, 26, "Tesla Spiegel 1.1");
         tekst(l, 16, "1. Zet je hotspot en mobiele data aan en verbind de Tesla met je hotspot.\n2. Open in de Tesla: meerservices.github.io/Tesla/spiegel.html\n3. Typ hieronder de koppelcode van de Tesla. Dat hoeft maar een keer.\n4. Tik op Start en kies het hele scherm.");
         code = new EditText(this);
         code.setHint("Koppelcode");
@@ -41,6 +44,15 @@ public class MainActivity extends Activity {
         knop.setOnClickListener(v -> wissel());
         l.addView(knop);
         status = tekst(l, 20, "");
+        bediening = tekst(l, 18, "");
+        Button aan = new Button(this);
+        aan.setText("Toegankelijkheid openen");
+        aan.setOnClickListener(v -> startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)));
+        l.addView(aan);
+        Button info = new Button(this);
+        info.setText("App-info (bij beperkte instelling)");
+        info.setOnClickListener(v -> startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", getPackageName(), null))));
+        l.addView(info);
         tekst(l, 14, "Alles op je scherm is in de auto te zien, ook meldingen. Geluid gaat via bluetooth. Gebruik dit alleen als je geparkeerd staat.");
         ScrollView s = new ScrollView(this);
         s.setFitsSystemWindows(true);
@@ -81,5 +93,7 @@ public class MainActivity extends Activity {
         knop.setText(SpiegelService.actief ? "Stop" : "Start");
         code.setEnabled(!SpiegelService.actief);
         status.setText(SpiegelService.status);
+        bediening.setText(BedieningService.nu != null ? "Bediening vanaf de Tesla: aan"
+            : "Bediening vanaf de Tesla: uit\nZet bij Toegankelijkheid > Geinstalleerde apps Tesla Spiegel bediening aan. Meldt Android een beperkte instelling? Open dan App-info, tik op de drie puntjes en sta beperkte instellingen toe.");
     }
 }

@@ -16,9 +16,12 @@ import android.media.projection.MediaProjectionManager;
 import android.os.Handler;
 import android.os.HandlerThread;
 import android.os.IBinder;
+import android.os.PowerManager;
 import android.util.DisplayMetrics;
 import android.view.Display;
 import android.view.Surface;
+import java.nio.ByteBuffer;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
@@ -44,7 +47,7 @@ import org.webrtc.VideoTrack;
 
 /** Stuurt het telefoonscherm rechtstreeks naar de Tesla-browser. Alles loopt op een eigen draad. */
 public class SpiegelService extends Service {
-    static final String STOP = "stop", CODE = "code", UITKOMST = "uitkomst";
+    static final String STOP = "stop", LICHT = "licht", CODE = "code", UITKOMST = "uitkomst";
     static volatile boolean actief;
     static volatile String status = "Staat uit";
     static volatile Runnable gewijzigd;
@@ -63,8 +66,11 @@ public class SpiegelService extends Service {
     private VideoSource bron;
     private VideoTrack spoor;
     private PeerConnection pc;
+    private DataChannel kanaal;
+    private PowerManager.WakeLock wakker;
+    private static volatile SpiegelService nu;
     private String id, antwoord;
-    private boolean verbonden, gestopt;
+    private volatile boolean verbonden, gestopt;
     private int breedte, hoogte;
 
     @Override public IBinder onBind(Intent i) { return null; }
@@ -77,10 +83,18 @@ public class SpiegelService extends Service {
 
     @Override public int onStartCommand(Intent i, int vlaggen, int startId) {
         if (i == null || STOP.equals(i.getAction())) { stopSelf(); return START_NOT_STICKY; }
+        if (LICHT.equals(i.getAction())) {
+            BedieningService b = BedieningService.nu;
+            if (b != null) b.zetDonker(false);
+            bedieningGewijzigd();
+            if (!actief) stopSelf();
+            return START_NOT_STICKY;
+        }
         if (actief) return START_NOT_STICKY;
         actief = true;
         startForeground(MELDING, melding(), ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION);
         meld("Starten…");
+        nu = this;
         draad = new HandlerThread("spiegel");
         draad.start();
         werk = new Handler(draad.getLooper());
@@ -101,9 +115,11 @@ public class SpiegelService extends Service {
         m.createNotificationChannel(new NotificationChannel("spiegel", "Spiegelen", NotificationManager.IMPORTANCE_LOW));
         PendingIntent open = PendingIntent.getActivity(this, 0, new Intent(this, MainActivity.class), PendingIntent.FLAG_IMMUTABLE);
         PendingIntent stop = PendingIntent.getService(this, 1, new Intent(this, SpiegelService.class).setAction(STOP), PendingIntent.FLAG_IMMUTABLE);
+        PendingIntent licht = PendingIntent.getService(this, 2, new Intent(this, SpiegelService.class).setAction(LICHT), PendingIntent.FLAG_IMMUTABLE);
         return new Notification.Builder(this, "spiegel").setSmallIcon(android.R.drawable.ic_menu_share)
             .setContentTitle("Je scherm gaat naar de Tesla").setContentIntent(open).setOngoing(true)
-            .addAction(new Notification.Action.Builder(null, "Stop", stop).build()).build();
+            .addAction(new Notification.Action.Builder(null, "Stop", stop).build())
+            .addAction(new Notification.Action.Builder(null, "Scherm licht", licht).build()).build();
     }
 
     private void begin(String code, Intent uitkomst) throws Exception {
@@ -120,9 +136,12 @@ public class SpiegelService extends Service {
         bron = fabriek.createVideoSource(true);
         spoor = fabriek.createVideoTrack("scherm", bron);
 
+        // Zonder dit valt het scherm vanzelf uit, en dan stopt Android het delen
+        wakker = getSystemService(PowerManager.class).newWakeLock(PowerManager.SCREEN_DIM_WAKE_LOCK, "tesla:spiegel");
+        wakker.acquire(6 * 60 * 60 * 1000L);
         projectie = getSystemService(MediaProjectionManager.class).getMediaProjection(Activity.RESULT_OK, uitkomst);
         projectie.registerCallback(new MediaProjection.Callback() {
-            @Override public void onStop() { stopSelf(); }
+            @Override public void onStop() { if (!gestopt) fout("Gestopt. Android stopt het delen als je de telefoon vergrendelt. Gebruik de donkere stand en tik weer op Start."); }
             @Override public void onCapturedContentResize(int b, int h) { maat(b, h); }
         }, werk);
         textuur = SurfaceTextureHelper.create("schermbeeld", egl.getEglBaseContext());
@@ -214,7 +233,46 @@ public class SpiegelService extends Service {
         });
     }
 
+    /** Laat de Tesla weten of aanraken kan en of het scherm donker is. */
+    static void bedieningGewijzigd() {
+        SpiegelService s = nu;
+        if (s != null && s.werk != null) s.werk.post(s::stand);
+        Runnable r = gewijzigd;
+        if (r != null) r.run();
+    }
+
+    private void stand() {
+        if (gestopt || kanaal == null || kanaal.state() != DataChannel.State.OPEN) return;
+        BedieningService b = BedieningService.nu;
+        String t = "{\"bediening\":" + (b != null) + ",\"donker\":" + (b != null && b.isDonker()) + "}";
+        kanaal.send(new DataChannel.Buffer(ByteBuffer.wrap(t.getBytes(StandardCharsets.UTF_8)), false));
+    }
+
+    private void koppel(DataChannel d) {
+        if (kanaal != null || !"bediening".equals(d.label())) return;
+        kanaal = d;
+        d.registerObserver(new DataChannel.Observer() {
+            @Override public void onBufferedAmountChange(long l) { }
+            @Override public void onStateChange() { werk.post(SpiegelService.this::stand); }
+            @Override public void onMessage(DataChannel.Buffer b) {
+                byte[] t = new byte[b.data.remaining()];
+                b.data.get(t);
+                BedieningService s = BedieningService.nu;
+                if (s == null || !verbonden || t.length > 300) return;
+                try { s.opdracht(new JSONObject(new String(t, StandardCharsets.UTF_8))); } catch (Exception ignored) { }
+            }
+        });
+        stand();
+    }
+
+    private void losLaten() {
+        kanaal = null;
+        BedieningService b = BedieningService.nu;
+        if (b != null) b.los();
+    }
+
     private void opnieuw() {
+        losLaten();
         if (pc != null) { PeerConnection oud = pc; pc = null; oud.dispose(); }
         verbonden = false;
         antwoord = null;
@@ -300,7 +358,7 @@ public class SpiegelService extends Service {
         @Override public void onIceCandidatesRemoved(IceCandidate[] c) { }
         @Override public void onAddStream(MediaStream s) { }
         @Override public void onRemoveStream(MediaStream s) { }
-        @Override public void onDataChannel(DataChannel d) { }
+        @Override public void onDataChannel(DataChannel d) { werk.post(() -> { if (!gestopt && ronde.equals(id)) koppel(d); }); }
         @Override public void onRenegotiationNeeded() { }
         @Override public void onAddTrack(RtpReceiver r, MediaStream[] s) { }
     }
@@ -309,6 +367,9 @@ public class SpiegelService extends Service {
         if (werk != null) {
             werk.post(() -> {
                 gestopt = true;
+                nu = null;
+                losLaten();
+                if (wakker != null && wakker.isHeld()) wakker.release();
                 if (sleutel != null && id != null) stuur("stop", null);
                 for (Postbus p : posten) p.stop();
                 if (scherm != null) scherm.release();
