@@ -1,0 +1,320 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tesla-startscherm</title>
+<style>
+:root{--bg:#e9ecec;--vlak:#fff;--rand:#cfd6d6;--tekst:#14201f;--zacht:#526160;--accent:#0b6b5d;--op-accent:#fff;--goed:#0b6b5d;--matig:#8a5600;--slecht:#a8281c;color-scheme:light}
+@media (prefers-color-scheme:dark){:root{--bg:#101716;--vlak:#1a2422;--rand:#30403d;--tekst:#eaf1ef;--zacht:#a0b2ae;--accent:#63d2ba;--op-accent:#08201b;--goed:#63d2ba;--matig:#f0b45a;--slecht:#ff8c7d;color-scheme:dark}}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+body{margin:0;background:var(--bg);color:var(--tekst);font:20px/1.4 system-ui,"Segoe UI",Roboto,Arial,sans-serif;-webkit-tap-highlight-color:transparent}
+main{max-width:1500px;margin:auto;padding:24px 28px 40px}
+header{display:flex;flex-wrap:wrap;align-items:center;gap:12px 20px;margin-bottom:12px}
+#klok{font-size:56px;font-weight:300;line-height:1;font-variant-numeric:tabular-nums}
+#datum{color:var(--zacht);flex:1;min-width:170px}
+button,input,select{font:inherit;color:inherit}
+button{min-height:60px;padding:0 24px;border:1px solid var(--rand);border-radius:14px;background:var(--vlak);cursor:pointer}
+button.hoofd{background:var(--accent);border-color:var(--accent);color:var(--op-accent);font-weight:600}
+button.gevaar{color:var(--slecht)}
+button:disabled{opacity:.55}
+:focus-visible{outline:3px solid var(--accent);outline-offset:3px}
+h1{font-size:32px;font-weight:600;margin:12px 0 6px}
+h2{font-size:20px;font-weight:600;color:var(--zacht);margin:26px 0 12px}
+h2 small{font-weight:400;font-size:18px}
+.raster{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:14px}
+.tegel{display:flex;flex-direction:column;justify-content:space-between;align-items:flex-start;gap:18px;min-height:132px;padding:20px;border:1px solid var(--rand);border-radius:18px;background:var(--vlak);color:inherit;text-decoration:none;text-align:left;font-size:22px;font-weight:600;overflow-wrap:anywhere}
+.tegel:active{border-color:var(--accent)}
+.tegel svg{width:38px;height:38px;color:var(--accent)}
+.tegel.leeg{border-style:dashed;color:var(--zacht)}
+svg{fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+#balk{display:flex;flex-wrap:wrap;gap:12px;align-items:center;margin-top:14px;padding:14px 18px;border-radius:14px;background:var(--vlak);border:1px solid var(--accent)}
+#balk p{margin:0;flex:1;min-width:220px}
+dialog{width:min(560px,calc(100vw - 32px));border:1px solid var(--rand);border-radius:20px;background:var(--vlak);color:var(--tekst);padding:26px}
+dialog::backdrop{background:rgba(0,0,0,.6)}
+dialog h1{margin-top:0;font-size:26px}
+label{display:block;margin:14px 0;color:var(--zacht)}
+input,select{display:block;width:100%;min-height:60px;margin-top:6px;padding:0 16px;border:1px solid var(--rand);border-radius:12px;background:var(--bg);color:var(--tekst)}
+.knoppen{display:flex;flex-wrap:wrap;gap:12px;margin-top:20px}
+.fout{color:var(--slecht);margin:0}
+.oordeel{display:grid;grid-template-columns:repeat(auto-fit,minmax(290px,1fr));gap:14px;margin:18px 0}
+.oordeel div{padding:18px 20px;border:1px solid var(--rand);border-radius:18px;background:var(--vlak)}
+.oordeel strong{display:block;font-size:28px}
+.oordeel p{margin:4px 0 0;color:var(--zacht)}
+.goed{color:var(--goed)}.matig{color:var(--matig)}.slecht{color:var(--slecht)}
+dl{display:grid;grid-template-columns:repeat(auto-fit,minmax(330px,1fr));gap:0 36px;margin:0}
+dl div{display:flex;justify-content:space-between;gap:16px;padding:9px 0;border-bottom:1px solid var(--rand)}
+dt{color:var(--zacht)}dd{margin:0;text-align:right;font-weight:600;overflow-wrap:anywhere}
+#raakvlak{display:grid;place-items:center;height:170px;margin-top:16px;padding:16px;text-align:center;border:2px dashed var(--rand);border-radius:18px;touch-action:none;user-select:none}
+footer{margin-top:30px;color:var(--zacht);font-size:17px}
+@media(max-width:560px){main{padding:18px 16px 32px}.raster{grid-template-columns:1fr 1fr}dl{grid-template-columns:1fr}.tegel{font-size:19px;padding:16px}}
+</style>
+</head>
+<body>
+<main id="start">
+  <header>
+    <div id="klok"></div><div id="datum"></div>
+    <button id="naarTest">Browsertest</button>
+    <button id="aanpassen">Aanpassen</button>
+  </header>
+  <div id="balk" hidden>
+    <p>Tik op een tegel om die te wijzigen.</p>
+    <button id="toevoegen" class="hoofd">Tegel toevoegen</button>
+    <button id="herstel" class="gevaar">Standaard terugzetten</button>
+  </div>
+  <div id="groepen"></div>
+  <footer>Versie 1.0. Tegels worden alleen in deze browser bewaard.</footer>
+</main>
+
+<main id="test" hidden>
+  <header><button id="terug">Terug</button><div style="flex:1"></div><button id="meet" class="hoofd">Test starten</button></header>
+  <h1>Browsertest</h1>
+  <p id="status">Doe deze test terwijl je geparkeerd staat. Hij duurt ongeveer 10 seconden.</p>
+  <div id="uitslag" hidden>
+    <div class="oordeel" id="oordeel"></div>
+    <dl id="lijst"></dl>
+  </div>
+  <div id="raakvlak">Leg hier zoveel mogelijk vingers tegelijk neer</div>
+</main>
+
+<dialog id="venster">
+  <form id="formulier" novalidate>
+    <h1 id="vTitel"></h1>
+    <label>Naam<input id="vNaam" maxlength="40" autocomplete="off"></label>
+    <label>Webadres<input id="vUrl" inputmode="url" autocomplete="off" placeholder="https://"></label>
+    <label>Groep<select id="vGroep"></select></label>
+    <p class="fout" id="vFout" role="alert"></p>
+    <div class="knoppen">
+      <button class="hoofd" type="submit">Opslaan</button>
+      <button type="button" id="vSluit">Annuleren</button>
+      <button type="button" id="vWeg" class="gevaar">Verwijderen</button>
+    </div>
+  </form>
+</dialog>
+
+<script>
+"use strict";
+const $ = id => document.getElementById(id);
+
+/* ---------- Startscherm ---------- */
+const GROEPEN = { rijden: "Onderweg", eigen: "Mijn apps", video: "Video" };
+const STANDAARD = [
+  { naam: "Google Maps", url: "https://www.google.com/maps", groep: "rijden", icoon: "kaart" },
+  { naam: "Waze", url: "https://www.waze.com/nl/live-map/", groep: "rijden", icoon: "route" },
+  { naam: "Buienradar", url: "https://www.buienradar.nl/", groep: "rijden", icoon: "regen" },
+  { naam: "Gezinsagenda", url: "https://meerservices.github.io/gezinsagenda/", groep: "eigen", icoon: "agenda" },
+  { naam: "Powerwall", url: "", groep: "eigen", icoon: "stroom" },
+  { naam: "Fuel Run", url: "https://meerservices.github.io/fuel-run/", groep: "eigen", icoon: "spel" },
+  { naam: "Pristrip", url: "https://meerservices.github.io/pristrip/", groep: "eigen", icoon: "strip" },
+  { naam: "Video Viewer", url: "", groep: "video", icoon: "video" },
+  { naam: "YouTube", url: "https://www.youtube.com/", groep: "video", icoon: "video" },
+  { naam: "NPO Start", url: "https://npo.nl/start", groep: "video", icoon: "video" }
+];
+const ICONEN = {
+  kaart: "M9 4 3 6v14l6-2 6 2 6-2V4l-6 2-6-2ZM9 4v14M15 6v14",
+  route: "M12 21s7-6.2 7-11a7 7 0 1 0-14 0c0 4.800 7 11 7 11ZM12 12.500a2.500 2.500 0 1 0 0-5 2.500 2.500 0 0 0 0 5Z",
+  regen: "M7 15a4 4 0 0 1 0-8 5.500 5.500 0 0 1 10.500 1.500A3.300 3.300 0 0 1 17 15M8 18l-1 3M12.500 18l-1 3M17 18l-1 3",
+  agenda: "M4 6h16v14H4zM4 10h16M8 3v4M16 3v4",
+  stroom: "M13 3 5 14h6l-1 7 8-11h-6l1-7Z",
+  spel: "M7 8h10a4 4 0 0 1 4 4v2a3 3 0 0 1-5.500 1.700L15 15H9l-.5.7A3 3 0 0 1 3 14v-2a4 4 0 0 1 4-4ZM8 10.500v3M6.500 12h3M16 12h.01",
+  strip: "M4 5h16v14H4zM10 5v14M10 12h10",
+  video: "M4 5h16v14H4zM10 9l5 3-5 3V9Z",
+  web: "M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18ZM3 12h18M12 3c3 3 3 15 0 18M12 3c-3 3-3 15 0 18"
+};
+const SLEUTEL = "tesla-startscherm-1";
+let tegels = lees(), wijzigen = false, gekozen = -1;
+
+function lees() {
+  try {
+    const d = JSON.parse(localStorage.getItem(SLEUTEL));
+    if (Array.isArray(d)) return d.filter(t => t && typeof t.naam === "string" && GROEPEN[t.groep]);
+  } catch (e) {}
+  return STANDAARD.map(t => ({ ...t }));
+}
+function bewaar() {
+  try { localStorage.setItem(SLEUTEL, JSON.stringify(tegels)); }
+  catch (e) { alert("Deze browser kan de tegels niet bewaren. Na herladen zijn je wijzigingen weg."); }
+  teken();
+}
+function geldigAdres(s) {
+  s = String(s || "").trim();
+  if (!s) return "";
+  if (!/^[a-z][a-z0-9+.-]*:\/\//i.test(s)) s = "https://" + s;
+  try { const u = new URL(s); return /^https?:$/.test(u.protocol) ? u.href : null; } catch (e) { return null; }
+}
+function icoon(naam) {
+  const ns = "http://www.w3.org/2000/svg", s = document.createElementNS(ns, "svg"), p = document.createElementNS(ns, "path");
+  s.setAttribute("viewBox", "0 0 24 24"); s.setAttribute("aria-hidden", "true");
+  p.setAttribute("d", ICONEN[naam] || ICONEN.web); s.append(p); return s;
+}
+function teken() {
+  const doel = $("groepen"); doel.replaceChildren();
+  for (const [id, titel] of Object.entries(GROEPEN)) {
+    const lijst = tegels.map((t, i) => [t, i]).filter(([t]) => t.groep === id);
+    if (!lijst.length) continue;
+    const h = document.createElement("h2"); h.textContent = titel;
+    if (id === "video") { const k = document.createElement("small"); k.textContent = " (alleen als je geparkeerd staat)"; h.append(k); }
+    const r = document.createElement("div"); r.className = "raster";
+    for (const [t, i] of lijst) {
+      const adres = geldigAdres(t.url), link = adres && !wijzigen;
+      const el = document.createElement(link ? "a" : "button");
+      el.className = "tegel" + (adres ? "" : " leeg");
+      if (link) el.href = adres; else el.onclick = () => open(i);
+      const n = document.createElement("span"); n.textContent = adres ? t.naam : t.naam + ": link instellen";
+      el.append(icoon(t.icoon), n); r.append(el);
+    }
+    doel.append(h, r);
+  }
+}
+function open(i) {
+  gekozen = i;
+  const t = tegels[i] || { naam: "", url: "", groep: "eigen" };
+  $("vTitel").textContent = i < 0 ? "Tegel toevoegen" : "Tegel wijzigen";
+  $("vNaam").value = t.naam; $("vUrl").value = t.url; $("vGroep").value = t.groep;
+  $("vFout").textContent = ""; $("vWeg").hidden = i < 0;
+  $("venster").showModal();
+}
+for (const [id, titel] of Object.entries(GROEPEN)) $("vGroep").add(new Option(titel, id));
+$("formulier").onsubmit = e => {
+  e.preventDefault();
+  const naam = $("vNaam").value.trim(), url = geldigAdres($("vUrl").value);
+  if (!naam) return void ($("vFout").textContent = "Vul een naam in.");
+  if (!url) return void ($("vFout").textContent = "Vul een geldig webadres in, bijvoorbeeld https://voorbeeld.nl.");
+  const nieuw = { icoon: "web", ...tegels[gekozen], naam, url, groep: $("vGroep").value };
+  if (gekozen < 0) tegels.push(nieuw); else tegels[gekozen] = nieuw;
+  $("venster").close(); bewaar();
+};
+$("vSluit").onclick = () => $("venster").close();
+$("vWeg").onclick = () => {
+  if (!confirm("Weet je zeker dat je " + tegels[gekozen].naam + " wilt verwijderen?")) return;
+  tegels.splice(gekozen, 1); $("venster").close(); bewaar();
+};
+$("toevoegen").onclick = () => open(-1);
+$("herstel").onclick = () => {
+  if (!confirm("Weet je het zeker? Al je eigen tegels verdwijnen.")) return;
+  tegels = STANDAARD.map(t => ({ ...t })); bewaar();
+};
+$("aanpassen").onclick = () => {
+  wijzigen = !wijzigen; $("balk").hidden = !wijzigen;
+  $("aanpassen").textContent = wijzigen ? "Klaar" : "Aanpassen"; teken();
+};
+function klok() {
+  const n = new Date();
+  $("klok").textContent = n.toLocaleTimeString("nl-NL", { hour: "2-digit", minute: "2-digit" });
+  $("datum").textContent = n.toLocaleDateString("nl-NL", { weekday: "long", day: "numeric", month: "long" });
+}
+klok(); setInterval(klok, 5000); teken();
+
+/* ---------- Browsertest ---------- */
+function toon(test) { $("start").hidden = test; $("test").hidden = !test; scrollTo(0, 0); }
+$("naarTest").onclick = () => toon(true);
+$("terug").onclick = () => toon(false);
+
+const B = 1280, H = 720;
+const metGrens = (p, ms) => Promise.race([p, new Promise((_, n) => setTimeout(() => n(new Error("te traag")), ms))]);
+function schets(ctx, i) {           // lijkt op een kaart: vlakken, lijnen en tekst die verschuiven
+  ctx.fillStyle = "#dfe6dc"; ctx.fillRect(0, 0, B, H);
+  for (let k = 0; k < 60; k++) {
+    ctx.fillStyle = `hsl(${k * 37 % 360} 40% 65%)`;
+    ctx.fillRect((k * 173 + i * 9) % B, (k * 97) % H, 90, 50);
+  }
+  ctx.fillStyle = "#111"; ctx.font = "40px sans-serif"; ctx.fillText("Beeld " + i, 40, 60);
+}
+function doek() { const c = document.createElement("canvas"); c.width = B; c.height = H; return c; }
+
+async function meetJpeg() {
+  const bron = doek(), bc = bron.getContext("2d"), doel = doek().getContext("2d"), blobs = [];
+  for (let i = 0; i < 12; i++) { schets(bc, i); blobs.push(await new Promise(r => bron.toBlob(r, "image/jpeg", .7))); }
+  const t0 = performance.now(); let n = 0;
+  while (performance.now() - t0 < 2500) {
+    const b = await createImageBitmap(blobs[n % blobs.length]);
+    doel.drawImage(b, 0, 0); doel.getImageData(0, 0, 1, 1); b.close(); n++;
+  }
+  return Math.round(n / ((performance.now() - t0) / 1000));
+}
+async function kanVideo(codec) {
+  if (!("VideoDecoder" in window)) return false;
+  try { return (await VideoDecoder.isConfigSupported({ codec, codedWidth: B, codedHeight: H })).supported === true; } catch (e) { return false; }
+}
+async function meetH264() {         // codeert zelf een kort filmpje en meet daarna alleen het afspelen
+  if (!("VideoEncoder" in window)) return null;
+  const inst = { codec: "avc1.42001f", width: B, height: H, bitrate: 4e6, framerate: 30, avc: { format: "annexb" } };
+  if (!(await VideoEncoder.isConfigSupported(inst)).supported) return null;
+  const stukken = []; let fout = null;
+  const enc = new VideoEncoder({ output: c => stukken.push(c), error: e => fout = e });
+  enc.configure(inst);
+  const c = doek(), ctx = c.getContext("2d");
+  for (let i = 0; i < 90; i++) {
+    schets(ctx, i);
+    const f = new VideoFrame(c, { timestamp: i * 33333 });
+    enc.encode(f, { keyFrame: i === 0 }); f.close();
+  }
+  await enc.flush(); enc.close();
+  if (fout) throw fout;
+  const doel = doek().getContext("2d"); let n = 0;
+  const dec = new VideoDecoder({ output: f => { doel.drawImage(f, 0, 0); f.close(); n++; }, error: e => fout = e });
+  dec.configure({ codec: inst.codec, codedWidth: B, codedHeight: H });
+  const t0 = performance.now();
+  stukken.forEach(s => dec.decode(s));
+  await dec.flush(); doel.getImageData(0, 0, 1, 1);
+  const s = (performance.now() - t0) / 1000; dec.close();
+  if (fout || !n) throw fout || new Error("geen beeld");
+  return Math.round(n / s);
+}
+const veilig = async (f, ms) => { try { return await metGrens(f(), ms); } catch (e) { return null; } };
+
+let vingers = 0;
+$("meet").onclick = async () => {
+  const knop = $("meet"); knop.disabled = true; $("uitslag").hidden = true;
+  $("status").textContent = "Bezig: losse beelden…";
+  const jpeg = await veilig(meetJpeg, 15000);
+  $("status").textContent = "Bezig: video…";
+  const h264 = await kanVideo("avc1.42001f"), h265 = await kanVideo("hev1.1.6.L93.B0");
+  const h264fps = h264 ? await veilig(meetH264, 20000) : null;
+  const mse = !!(window.MediaSource && MediaSource.isTypeSupported('video/mp4; codecs="avc1.42001f"'));
+  const ws = "WebSocket" in window, rtc = "RTCPeerConnection" in window;
+  const versie = (navigator.userAgent.match(/Chrom(?:e|ium)\/(\d+)/) || [])[1];
+  const auto = /tesla|qtcarbrowser/i.test(navigator.userAgent);
+  const jn = b => b ? "Ja" : "Nee", fps = n => n === null ? "Niet gemeten" : n + " per seconde";
+
+  const snel = h264 && (h264fps === null || h264fps >= 30);
+  const o2 = !ws ? ["slecht", "Lastig", "De browser mist WebSocket."]
+    : snel || jpeg >= 25 ? ["goed", "Kansrijk", "De browser lijkt snel genoeg voor je telefoonscherm."]
+    : jpeg >= 10 || h264 || mse ? ["matig", "Misschien", "Het kan werken, maar mogelijk schokkerig."]
+    : ["slecht", "Lastig", "De browser verwerkt beelden te langzaam."];
+  const o3 = ws && snel && h264fps !== null ? ["goed", "Kansrijk", "H.264, het beeld van Android Auto, speelt vlot af."]
+    : ws && (h264 || mse) ? ["matig", "Misschien", "H.264 wordt ondersteund, maar de snelheid is laag of niet gemeten."]
+    : ["slecht", "Lastig", "Geen H.264 gevonden. Beelden moeten dan eerst op de telefoon worden omgezet."];
+
+  $("oordeel").replaceChildren(...[["Telefoonscherm spiegelen", o2], ["Android Auto", o3]].map(([titel, o]) => {
+    const d = document.createElement("div"), s = document.createElement("strong"), p = document.createElement("p");
+    s.className = o[0]; s.textContent = o[1]; p.textContent = o[2]; d.append(titel, s, p); return d;
+  }));
+  const rijen = [
+    ["Tesla-browser herkend", jn(auto)], ["Chromium-versie", versie || "Onbekend"],
+    ["Venster", innerWidth + " × " + innerHeight], ["Pixelverhouding", String(Math.round(devicePixelRatio * 100) / 100)],
+    ["Losse beelden (JPEG 720p)", fps(jpeg)], ["H.264 direct", jn(h264)],
+    ["H.264-snelheid (720p)", fps(h264fps)], ["H.264 via videospeler", jn(mse)],
+    ["H.265 direct", jn(h265)], ["WebSocket", jn(ws)], ["WebRTC", jn(rtc)],
+    ["Beveiligde pagina", jn(isSecureContext)], ["Vingers volgens browser", String(navigator.maxTouchPoints || 0)],
+    ["Vingers gemeten", vingers ? String(vingers) : "Nog niet"]
+  ];
+  $("lijst").replaceChildren(...rijen.map(([a, b]) => {
+    const d = document.createElement("div"), t = document.createElement("dt"), v = document.createElement("dd");
+    t.textContent = a; v.textContent = b; if (a === "Vingers gemeten") v.id = "vingerRij"; d.append(t, v); return d;
+  }));
+  $("uitslag").hidden = false; knop.disabled = false; knop.textContent = "Opnieuw testen";
+  $("status").textContent = isSecureContext ? "Klaar. Maak een foto van dit scherm."
+    : "Let op: open deze pagina via https. Zonder https schakelt de browser de videotest uit.";
+};
+const actief = new Set(), vlak = $("raakvlak");
+vlak.onpointerdown = e => {
+  actief.add(e.pointerId); vingers = Math.max(vingers, actief.size);
+  vlak.textContent = "Hoogste aantal vingers tegelijk: " + vingers;
+  if ($("vingerRij")) $("vingerRij").textContent = vingers;
+};
+for (const t of ["pointerup", "pointercancel"]) addEventListener(t, e => actief.delete(e.pointerId));
+</script>
+</body>
+</html>
