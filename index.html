@@ -9,6 +9,7 @@
 @media (prefers-color-scheme:dark){:root{--bg:#101716;--vlak:#1a2422;--rand:#30403d;--tekst:#eaf1ef;--zacht:#a0b2ae;--accent:#63d2ba;--op-accent:#08201b;--goed:#63d2ba;--matig:#f0b45a;--slecht:#ff8c7d;color-scheme:dark}}
 *{box-sizing:border-box}
 [hidden]{display:none!important}
+html,body{overscroll-behavior:none}
 body{margin:0;background:var(--bg);color:var(--tekst);font:20px/1.4 system-ui,"Segoe UI",Roboto,Arial,sans-serif;-webkit-tap-highlight-color:transparent}
 main{max-width:1500px;margin:auto;padding:24px 28px 40px}
 header{display:flex;flex-wrap:wrap;align-items:center;gap:12px 20px;margin-bottom:12px}
@@ -46,7 +47,7 @@ input,select{display:block;width:100%;min-height:60px;margin-top:6px;padding:0 1
 dl{display:grid;grid-template-columns:repeat(auto-fit,minmax(330px,1fr));gap:0 36px;margin:0}
 dl div{display:flex;justify-content:space-between;gap:16px;padding:9px 0;border-bottom:1px solid var(--rand)}
 dt{color:var(--zacht)}dd{margin:0;text-align:right;font-weight:600;overflow-wrap:anywhere}
-#raakvlak{display:grid;place-items:center;height:170px;margin-top:16px;padding:16px;text-align:center;border:2px dashed var(--rand);border-radius:18px;touch-action:none;user-select:none}
+#raakvlak{display:grid;place-items:center;height:120px;margin-top:16px;padding:16px;text-align:center;border:2px dashed var(--rand);border-radius:18px;touch-action:none;user-select:none}
 footer{margin-top:30px;color:var(--zacht);font-size:17px}
 @media(max-width:560px){main{padding:18px 16px 32px}.raster{grid-template-columns:1fr 1fr}dl{grid-template-columns:1fr}.tegel{font-size:19px;padding:16px}}
 </style>
@@ -64,18 +65,18 @@ footer{margin-top:30px;color:var(--zacht);font-size:17px}
     <button id="herstel" class="gevaar">Standaard terugzetten</button>
   </div>
   <div id="groepen"></div>
-  <footer>Versie 1.0. Tegels worden alleen in deze browser bewaard.</footer>
+  <footer>Versie 1.1. Tegels worden alleen in deze browser bewaard.</footer>
 </main>
 
 <main id="test" hidden>
   <header><button id="terug">Terug</button><div style="flex:1"></div><button id="meet" class="hoofd">Test starten</button></header>
   <h1>Browsertest</h1>
   <p id="status">Doe deze test terwijl je geparkeerd staat. Hij duurt ongeveer 10 seconden.</p>
+  <div id="raakvlak">Tik hier met twee vingers (mag je overslaan)</div>
   <div id="uitslag" hidden>
     <div class="oordeel" id="oordeel"></div>
     <dl id="lijst"></dl>
   </div>
-  <div id="raakvlak">Leg hier zoveel mogelijk vingers tegelijk neer</div>
 </main>
 
 <dialog id="venster">
@@ -309,6 +310,7 @@ $("meet").onclick = async () => {
     : "Let op: open deze pagina via https. Zonder https schakelt de browser de videotest uit.";
 };
 const actief = new Set(), vlak = $("raakvlak");
+for (const t of ["touchstart", "touchmove"]) vlak.addEventListener(t, e => e.preventDefault(), { passive: false });
 vlak.onpointerdown = e => {
   actief.add(e.pointerId); vingers = Math.max(vingers, actief.size);
   vlak.textContent = "Hoogste aantal vingers tegelijk: " + vingers;
