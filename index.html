@@ -65,7 +65,7 @@ footer{margin-top:30px;color:var(--zacht);font-size:17px}
     <button id="herstel" class="gevaar">Standaard terugzetten</button>
   </div>
   <div id="groepen"></div>
-  <footer>Versie 1.2. Tegels worden alleen in deze browser bewaard.</footer>
+  <footer>Versie 1.3. Tegels worden alleen in deze browser bewaard.</footer>
 </main>
 
 <main id="test" hidden>
@@ -76,6 +76,13 @@ footer{margin-top:30px;color:var(--zacht);font-size:17px}
   <div id="uitslag" hidden>
     <div class="oordeel" id="oordeel"></div>
     <dl id="lijst"></dl>
+  </div>
+  <h2>Verbinding met je telefoon</h2>
+  <p>Start eerst de app Tesla Test op je telefoon. Tik daarna op elk adres en kijk welke opent.</p>
+  <div class="raster">
+    <a class="tegel" href="http://3.3.3.3:8080/">3.3.3.3</a>
+    <a class="tegel" href="http://240.3.3.3:8080/">240.3.3.3</a>
+    <a class="tegel" href="http://198.18.33.33:8080/">198.18.33.33</a>
   </div>
 </main>
 
@@ -282,7 +289,6 @@ async function toonUitslag(h264, h265) {
   const mse = !!(window.MediaSource && MediaSource.isTypeSupported('video/mp4; codecs="avc1.42001f"'));
   const ws = "WebSocket" in window, rtc = "RTCPeerConnection" in window;
   const versie = (navigator.userAgent.match(/Chrom(?:e|ium)\/(\d+)/) || [])[1];
-  const auto = /tesla|qtcarbrowser/i.test(navigator.userAgent);
   const jn = b => b ? "Ja" : "Nee", num = v => typeof v === "number" ? v : 0;
   const fps = k => !(k in stand) ? "Nog niet" : stand[k] === "weg" ? "Browser sloot af" : stand[k] === null ? "Niet gelukt" : stand[k] + " per seconde";
   const j = num(stand.jpeg), v = num(stand.h264fps);
@@ -303,7 +309,7 @@ async function toonUitslag(h264, h265) {
     s.className = o[0]; s.textContent = o[1]; p.textContent = o[2]; d.append(titel, s, p); return d;
   }));
   const rijen = [
-    ["Tesla-browser herkend", jn(auto)], ["Chromium-versie", versie || "Onbekend"],
+    ["Chromium-versie", versie || "Onbekend"],
     ["Venster", innerWidth + " × " + innerHeight], ["Pixelverhouding", String(Math.round(devicePixelRatio * 100) / 100)],
     ["Losse beelden (JPEG 720p)", fps("jpeg")], ["H.264 direct", jn(h264)],
     ["H.264-snelheid (720p)", h264 ? fps("h264fps") : "Niet mogelijk"], ["H.264 via videospeler", jn(mse)],
