@@ -23,10 +23,22 @@ final class WebServer {
 
     WebServer(Logboek log) { this.log = log; }
 
-    void start(int nummer) throws IOException {
-        ServerSocket s = new ServerSocket();
-        s.setReuseAddress(true);
-        s.bind(new InetSocketAddress(nummer));
+    /** Neemt de eerste vrije poort uit de lijst en geeft die terug. */
+    int start(int... nummers) throws IOException {
+        IOException fout = null;
+        for (int n : nummers) {
+            ServerSocket s = new ServerSocket();
+            try {
+                s.setReuseAddress(true);
+                s.bind(new InetSocketAddress(n));
+                luister(s);
+                return n;
+            } catch (IOException e) { fout = e; s.close(); }
+        }
+        throw fout == null ? new IOException("geen poort opgegeven") : fout;
+    }
+
+    private void luister(ServerSocket s) {
         poort = s;
         Thread t = new Thread(() -> {
             while (!s.isClosed()) {

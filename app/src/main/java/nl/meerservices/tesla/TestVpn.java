@@ -9,7 +9,8 @@ import java.util.Locale;
 
 /** Geeft de telefoon extra adressen die niet als lokaal adres herkend worden. Er loopt geen internetverkeer doorheen. */
 public class TestVpn extends VpnService {
-    static final int POORT = 8080;
+    private static final int[] POORTEN = { 8585, 8686, 18585 };
+    static volatile int poort = POORTEN[0];
     static final String[] ADRESSEN = { "3.3.3.3", "240.3.3.3", "198.18.33.33" };
     static final String STOP = "stop";
     static volatile boolean actief;
@@ -35,7 +36,8 @@ public class TestVpn extends VpnService {
         if (actief) return START_NOT_STICKY;
         try {
             server = new WebServer(TestVpn::regel);
-            server.start(POORT);
+            poort = server.start(POORTEN);
+            if (poort != POORTEN[0]) regel("Poort " + POORTEN[0] + " is bezet. Typ de adressen hierboven over, de tegels in de Tesla werken nu niet.");
             tunnel = maak(ADRESSEN);
             if (tunnel == null) tunnel = maak(ADRESSEN[0]);
             regel(tunnel == null ? "VPN niet gestart. Alleen het hotspotadres kan werken." : "VPN gestart");

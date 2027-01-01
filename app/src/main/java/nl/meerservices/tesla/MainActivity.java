@@ -27,7 +27,7 @@ public class MainActivity extends Activity {
         LinearLayout l = new LinearLayout(this);
         l.setOrientation(LinearLayout.VERTICAL);
         l.setPadding(r, r, r, r);
-        tekst(l, 26, "Tesla Test 0.1");
+        tekst(l, 26, "Tesla Test 0.2");
         tekst(l, 16, "1. Zet je hotspot aan en verbind de Tesla ermee via wifi.\n2. Tik op Start.\n3. Open geparkeerd in de Tesla de adressen hieronder, een voor een.");
         knop = new Button(this);
         knop.setOnClickListener(v -> wissel());
@@ -73,12 +73,12 @@ public class MainActivity extends Activity {
         knop.setText(TestVpn.actief ? "Stop" : "Start");
         status.setText(TestVpn.actief ? "Actief" : "Staat uit");
         StringBuilder t = new StringBuilder("Adressen voor de Tesla:\n");
-        for (String a : TestVpn.ADRESSEN) t.append("http://").append(a).append(":").append(TestVpn.POORT).append("\n");
+        for (String a : TestVpn.ADRESSEN) t.append("http://").append(a).append(":").append(TestVpn.poort).append("\n");
         try {
             for (NetworkInterface n : Collections.list(NetworkInterface.getNetworkInterfaces()))
                 for (InetAddress a : Collections.list(n.getInetAddresses()))
                     if (a instanceof Inet4Address && a.isSiteLocalAddress() && !Arrays.asList(TestVpn.ADRESSEN).contains(a.getHostAddress()))
-                        t.append("http://").append(a.getHostAddress()).append(":").append(TestVpn.POORT).append("  (").append(n.getName()).append(")\n");
+                        t.append("http://").append(a.getHostAddress()).append(":").append(TestVpn.poort).append("  (").append(n.getName()).append(")\n");
         } catch (Exception ignored) { }
         adressen.setText(t);
         log.setText(TestVpn.log());
