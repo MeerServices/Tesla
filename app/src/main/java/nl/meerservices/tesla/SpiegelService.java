@@ -19,6 +19,7 @@ import android.os.IBinder;
 import android.os.PowerManager;
 import android.util.DisplayMetrics;
 import android.view.Display;
+import android.view.KeyEvent;
 import android.view.Surface;
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
@@ -141,7 +142,7 @@ public class SpiegelService extends Service {
         wakker.acquire(6 * 60 * 60 * 1000L);
         projectie = getSystemService(MediaProjectionManager.class).getMediaProjection(Activity.RESULT_OK, uitkomst);
         projectie.registerCallback(new MediaProjection.Callback() {
-            @Override public void onStop() { if (!gestopt) fout("Gestopt. Android stopt het delen als je de telefoon vergrendelt. Gebruik de donkere stand en tik weer op Start."); }
+            @Override public void onStop() { if (!gestopt) fout("Gestopt. Android stopt het delen als je de telefoon vergrendelt. Tik weer op Start."); }
             @Override public void onCapturedContentResize(int b, int h) { maat(b, h); }
         }, werk);
         textuur = SurfaceTextureHelper.create("schermbeeld", egl.getEglBaseContext());
@@ -245,10 +246,7 @@ public class SpiegelService extends Service {
     private void stand() {
         if (!gestopt && zwart != null) zwart.zoek();
         if (gestopt || kanaal == null || kanaal.state() != DataChannel.State.OPEN) return;
-        BedieningService b = BedieningService.nu;
-        boolean echt = zwart.kan();
-        String t = "{\"bediening\":" + (b != null) + ",\"donker\":" + (zwart.uit || b != null && b.isDonker())
-            + ",\"kanDonker\":" + (echt || b != null) + ",\"zwart\":" + echt + "}";
+        String t = "{\"bediening\":" + zwart.kan() + ",\"donker\":" + zwart.uit + "}";
         kanaal.send(new DataChannel.Buffer(ByteBuffer.wrap(t.getBytes(StandardCharsets.UTF_8)), false));
     }
 
@@ -264,30 +262,41 @@ public class SpiegelService extends Service {
                 if (!verbonden || t.length > 300) return;
                 try {
                     JSONObject j = new JSONObject(new String(t, StandardCharsets.UTF_8));
-                    BedieningService s = BedieningService.nu;
-                    if ("donker".equals(j.optString("t"))) { boolean aan = j.optBoolean("aan"); werk.post(() -> zetDonker(aan)); }
-                    else if (s != null) s.opdracht(j);
+                    werk.post(() -> opdracht(j));
                 } catch (Exception ignored) { }
             }
         });
         stand();
     }
 
-    /** Liefst echt uit via Shizuku, anders op de laagste helderheid. */
+    private void opdracht(JSONObject j) {
+        if (gestopt || !verbonden) return;
+        String t = j.optString("t");
+        switch (t) {
+            case "d", "u", "m" -> {
+                int[] s = schermmaat();
+                zwart.raak(t.equals("d") ? Vingers.NEER : t.equals("u") ? Vingers.LOS : Vingers.BEWEEG, j.optInt("i") & 15,
+                    deel(j.optDouble("x")) * (s[0] - 1), deel(j.optDouble("y")) * (s[1] - 1));
+            }
+            case "terug" -> zwart.toets(KeyEvent.KEYCODE_BACK);
+            case "home" -> zwart.toets(KeyEvent.KEYCODE_HOME);
+            case "recent" -> zwart.toets(KeyEvent.KEYCODE_APP_SWITCH);
+            case "donker" -> zetDonker(j.optBoolean("aan"));
+            default -> { }
+        }
+    }
+
+    private static float deel(double v) { return Double.isNaN(v) ? 0 : (float) Math.max(0, Math.min(1, v)); }
+
     private void zetDonker(boolean aan) {
         if (gestopt) return;
-        BedieningService b = BedieningService.nu;
-        boolean echt = zwart.zet(aan);
-        if (b != null) b.donker(aan && !echt);
-        if (aan && !echt && zwart.kan()) meld("Scherm uitzetten lukt niet: " + zwart.fout);
+        if (!zwart.zet(aan) && aan) meld("Scherm uitzetten lukt niet: " + zwart.fout);
         stand();
     }
 
     private void losLaten() {
         kanaal = null;
-        if (zwart != null) zwart.zet(false);
-        BedieningService b = BedieningService.nu;
-        if (b != null) b.los();
+        if (zwart != null) { zwart.raak(Vingers.STOP, 0, 0, 0); zwart.zet(false); }
     }
 
     private void opnieuw() {

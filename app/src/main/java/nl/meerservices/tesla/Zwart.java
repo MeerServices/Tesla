@@ -35,7 +35,7 @@ final class Zwart {
         this.werk = werk;
         this.veranderd = veranderd;
         wat = new Shizuku.UserServiceArgs(new ComponentName(c.getPackageName(), SchermDienst.class.getName()))
-            .daemon(false).processNameSuffix("scherm").debuggable(false).version(12);
+            .daemon(false).processNameSuffix("scherm").debuggable(false).version(13);
         komt = () -> werk.post(this::zoek);
         Shizuku.addBinderReceivedListenerSticky(komt);
     }
@@ -64,8 +64,16 @@ final class Zwart {
         } catch (RemoteException | RuntimeException e) { uit = false; fout = String.valueOf(e.getMessage()); return false; }
     }
 
+    void raak(int soort, int vinger, float x, float y) {
+        if (dienst != null) try { dienst.raak(soort, vinger, x, y); } catch (RemoteException | RuntimeException ignored) { }
+    }
+
+    void toets(int code) {
+        if (dienst != null) try { dienst.toets(code); } catch (RemoteException | RuntimeException ignored) { }
+    }
+
     void hartslag() {
-        if (uit && dienst != null) try { dienst.hartslag(); } catch (RemoteException | RuntimeException ignored) { }
+        if (dienst != null) try { dienst.hartslag(); } catch (RemoteException | RuntimeException ignored) { }
     }
 
     void stop() {

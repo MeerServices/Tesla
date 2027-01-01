@@ -18,6 +18,11 @@ jobs:
       - uses: actions/cache@v4
         with: { path: ~/.android/debug.keystore, key: testsleutel-1 }
       - run: gradle :app:assembleDebug --no-daemon
+      - name: Rechten in de app
+        run: |
+          A=$(ls -d $ANDROID_HOME/build-tools/*/ | sort -V | tail -1)aapt2
+          $A dump permissions app/build/outputs/apk/debug/app-debug.apk
+          ! $A dump xmltree --file AndroidManifest.xml app/build/outputs/apk/debug/app-debug.apk | grep -iE "BIND_ACCESSIBILITY|_SMS|NOTIFICATION_LISTENER|RECORD_AUDIO|permission.CAMERA"
       - run: |
           cp app/build/outputs/apk/debug/app-debug.apk tesla-spiegel.apk
           gh release view spiegel >/dev/null 2>&1 || gh release create spiegel --prerelease --title "Tesla Spiegel" --notes "Toont het scherm van je Android-telefoon in de Tesla-browser."
