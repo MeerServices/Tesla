@@ -1,0 +1,193 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Verbindingstest Tesla</title>
+<style>
+:root{color-scheme:dark}
+*{box-sizing:border-box}[hidden]{display:none!important}
+body{margin:0;padding:28px;background:#101716;color:#eaf1ef;font:20px/1.45 system-ui,Roboto,Arial,sans-serif}
+main{max-width:1000px;margin:auto}
+h1{font-size:30px;margin:0 0 8px}p{margin:10px 0;color:#a0b2ae}
+button,input{font:inherit;min-height:72px;border-radius:16px;border:1px solid #30403d;background:#1a2422;color:inherit;padding:0 24px}
+button{background:#63d2ba;color:#08201b;border:0;font-weight:600}
+.rij{display:flex;flex-wrap:wrap;gap:14px;margin:20px 0}.rij>*{flex:1 1 240px;min-width:0}
+input{font-size:30px;letter-spacing:.15em;text-align:center}
+#code{font-size:72px;font-weight:600;letter-spacing:.12em;color:#63d2ba;line-height:1.2}
+#stand{font-size:26px;font-weight:600;color:#eaf1ef}
+video,canvas{display:block;width:100%;background:#000;border-radius:16px;margin:16px 0}
+#cijfers{font-variant-numeric:tabular-nums;color:#eaf1ef;white-space:pre-line}
+a{color:#63d2ba}
+</style>
+</head>
+<body>
+<main>
+  <h1>Verbindingstest 2 (WebRTC)</h1>
+  <div id="kies">
+    <p>Open deze pagina op allebei. De Tesla moet met de hotspot van je telefoon verbonden zijn. Alleen geparkeerd gebruiken.</p>
+    <div class="rij"><button id="auto">Dit is de Tesla</button><button id="tel">Dit is de telefoon</button></div>
+  </div>
+  <div id="invoer" hidden>
+    <p>Typ de code die op de Tesla staat. Chrome vraagt daarna om de microfoon. Die is alleen nodig om het adres van je telefoon te mogen gebruiken. Er wordt geen geluid verstuurd.</p>
+    <div class="rij"><input id="vak" inputmode="numeric" maxlength="6" aria-label="Code van 6 cijfers" autocomplete="off"><button id="ga">Verbinden</button></div>
+  </div>
+  <div id="code" hidden></div>
+  <p id="stand" role="status"></p>
+  <p id="cijfers"></p>
+  <video id="beeld" autoplay muted playsinline hidden></video>
+  <canvas id="bron" width="1280" height="720" hidden></canvas>
+  <p><a href="./">Terug naar het startscherm</a></p>
+</main>
+<script>
+"use strict";
+const $ = i => document.getElementById(i), zeg = t => $("stand").textContent = t;
+const SERVERS = ["wss://broker.emqx.io:8084/mqtt", "wss://test.mosquitto.org:8081/mqtt"];
+const enc = new TextEncoder(), dec = new TextDecoder();
+
+/* Heel kleine MQTT-client, alleen om de twee browsers aan elkaar voor te stellen. */
+function lengte(n) { const r = []; do { let b = n % 128; n = Math.floor(n / 128); r.push(n ? b | 128 : b); } while (n); return r; }
+function tekst(s) { const b = enc.encode(s); return [b.length >> 8, b.length & 255, ...b]; }
+function pakket(type, inhoud) { return new Uint8Array([type, ...lengte(inhoud.length), ...inhoud]); }
+function postbus(url, onderwerp, ontvang) {
+  return new Promise((klaar, mis) => {
+    const ws = new WebSocket(url, "mqtt"); ws.binaryType = "arraybuffer";
+    let buf = new Uint8Array(0);
+    const t = setTimeout(() => { ws.close(); mis(new Error("geen antwoord")); }, 8000);
+    ws.onopen = () => ws.send(pakket(0x10, [...tekst("MQTT"), 4, 2, 0, 60, ...tekst("tt" + Math.random().toString(36).slice(2, 12))]));
+    ws.onerror = () => { clearTimeout(t); mis(new Error("geen verbinding")); };
+    ws.onmessage = e => {
+      const d = new Uint8Array(e.data), n = new Uint8Array(buf.length + d.length); n.set(buf); n.set(d, buf.length); buf = n;
+      for (;;) {
+        if (buf.length < 2) return;
+        let l = 0, m = 1, p = 1, b;
+        do { if (p >= buf.length) return; b = buf[p++]; l += (b & 127) * m; m *= 128; } while (b & 128);
+        if (buf.length < p + l) return;
+        const type = buf[0] >> 4, in_ = buf.slice(p, p + l); buf = buf.slice(p + l);
+        if (type === 2) {
+          if (in_[1] !== 0) return mis(new Error("geweigerd"));
+          ws.send(pakket(0x82, [0, 1, ...tekst(onderwerp), 0]));
+        } else if (type === 9) {
+          clearTimeout(t); setInterval(() => ws.readyState === 1 && ws.send(new Uint8Array([0xc0, 0])), 30000);
+          klaar((naar, obj) => ws.readyState === 1 && ws.send(pakket(0x30, [...tekst(naar), ...enc.encode(JSON.stringify(obj))])));
+        } else if (type === 3) {
+          const tl = in_[0] * 256 + in_[1];
+          try { ontvang(JSON.parse(dec.decode(in_.slice(2 + tl)))); } catch (x) {}
+        }
+      }
+    };
+  });
+}
+async function openPost(onderwerp, ontvang) {        // beide kanten luisteren op alle servers
+  const r = (await Promise.allSettled(SERVERS.map(s => postbus(s, onderwerp, ontvang)))).filter(x => x.status === "fulfilled").map(x => x.value);
+  if (!r.length) throw new Error("De hulpserver is niet bereikbaar. Heeft dit apparaat internet?");
+  return (naar, obj) => r.forEach(f => f(naar, obj));
+}
+const verzameld = pc => new Promise(r => {
+  if (pc.iceGatheringState === "complete") return r();
+  pc.addEventListener("icegatheringstatechange", () => pc.iceGatheringState === "complete" && r()); setTimeout(r, 3000);
+});
+async function route(pc) {
+  const s = await pc.getStats(); let paar = null;
+  s.forEach(x => { if (x.type === "transport" && x.selectedCandidatePairId) paar = s.get(x.selectedCandidatePairId); });
+  const k = id => { const c = s.get(id); return c ? (c.address || "verborgen") + " (" + c.candidateType + ", " + c.protocol + ")" : "?"; };
+  return { s, paar, tekst: paar ? "Eigen kant: " + k(paar.localCandidateId) + "\nAndere kant: " + k(paar.remoteCandidateId) : "" };
+}
+function volg(pc, mislukt) {
+  const t = setTimeout(() => pc.connectionState !== "connected" && mislukt(), 25000);
+  pc.onconnectionstatechange = () => {
+    if (pc.connectionState === "connected") clearTimeout(t);
+    else if (pc.connectionState === "failed") { clearTimeout(t); mislukt(); }
+  };
+}
+const fout = e => zeg("Mislukt: " + e.message);
+
+/* ---------- Tesla: toont de code en ontvangt beeld ---------- */
+$("auto").onclick = async () => {
+  $("kies").hidden = true; zeg("Code ophalen…");
+  const code = String(100000 + crypto.getRandomValues(new Uint32Array(1))[0] % 900000), basis = "meertesla/" + code;
+  let pc = null, post, ronde = "";
+  try {
+    post = await openPost(basis + "/auto", async m => {
+      if (m.soort === "hallo" && m.id !== ronde) { ronde = m.id; await bied().catch(fout); }
+      else if (m.soort === "antwoord" && m.id === ronde && pc && pc.signalingState === "have-local-offer")
+        await pc.setRemoteDescription({ type: "answer", sdp: m.sdp }).catch(fout);
+    });
+  } catch (e) { return fout(e); }
+  $("code").textContent = code; $("code").hidden = false; zeg("Typ deze code op je telefoon.");
+  async function bied() {
+    if (pc) pc.close();
+    const id = ronde; zeg("Telefoon gevonden. Verbinden…");
+    pc = new RTCPeerConnection({ iceServers: [] });
+    const p = pc, tr = p.addTransceiver("video", { direction: "recvonly" }), kanaal = p.createDataChannel("meting");
+    try {
+      const c = RTCRtpReceiver.getCapabilities("video").codecs;
+      tr.setCodecPreferences([...c.filter(x => /h264/i.test(x.mimeType)), ...c.filter(x => !/h264/i.test(x.mimeType))]);
+    } catch (e) {}
+    p.ontrack = e => { $("beeld").srcObject = new MediaStream([e.track]); $("beeld").hidden = false; $("beeld").play().catch(() => {}); };
+    volg(p, () => zeg("Niet gelukt: telefoon gevonden, maar geen directe verbinding."));
+    let ms = null; kanaal.onmessage = e => { ms = Math.round(performance.now() - Number(e.data)); };
+    kanaal.onopen = () => {
+      $("code").hidden = true; zeg("GELUKT: directe verbinding");
+      const t = setInterval(async () => {
+        if (p.connectionState === "closed" || p.connectionState === "failed") return clearInterval(t);
+        if (kanaal.readyState === "open") kanaal.send(String(performance.now()));
+        const r = await route(p); let v = null; r.s.forEach(x => { if (x.type === "inbound-rtp" && x.kind === "video") v = x; });
+        const codec = v && v.codecId && r.s.get(v.codecId);
+        $("cijfers").textContent = "Beelden per seconde: " + (v && v.framesPerSecond || 0) + "\nFormaat: " + (v && v.frameWidth ? v.frameWidth + " × " + v.frameHeight : "?")
+          + (codec ? " " + codec.mimeType.replace("video/", "") : "") + "\nVertraging heen en terug: " + (ms === null ? "?" : ms + " ms") + "\n" + r.tekst;
+      }, 1000);
+    };
+    await p.setLocalDescription(await p.createOffer()); await verzameld(p);
+    if (p === pc) post(basis + "/tel", { soort: "aanbod", id, sdp: p.localDescription.sdp });
+  }
+};
+
+/* ---------- Telefoon: stuurt een bewegend testbeeld ---------- */
+$("tel").onclick = () => { $("kies").hidden = true; $("invoer").hidden = false; $("vak").focus(); };
+$("ga").onclick = async () => {
+  const code = $("vak").value.trim();
+  if (!/^\d{6}$/.test(code)) return zeg("Typ de 6 cijfers van de Tesla.");
+  $("ga").disabled = true; zeg("Toestemming vragen…");
+  let mic = null;
+  try { mic = await navigator.mediaDevices.getUserMedia({ audio: true }); mic.getTracks().forEach(t => t.enabled = false); }
+  catch (e) { $("ga").disabled = false; return zeg("Zonder toestemming voor de microfoon verbergt Chrome het adres van je telefoon. Sta het toe en probeer opnieuw."); }
+  try { await navigator.wakeLock.request("screen"); } catch (e) {}
+  const c = $("bron"), x = c.getContext("2d"); c.hidden = false; let n = 0;
+  const teken = () => {
+    n++; x.fillStyle = "#16302c"; x.fillRect(0, 0, 1280, 720);
+    x.fillStyle = "#63d2ba"; x.fillRect(n * 8 % 1400 - 120, 480, 120, 120);
+    x.fillStyle = "#fff"; x.font = "90px sans-serif"; x.fillText("Beeld van je telefoon", 80, 180);
+    x.font = "120px monospace"; x.fillText(new Date().toLocaleTimeString("nl-NL"), 80, 360);
+  };
+  teken(); setInterval(teken, 33);
+  const spoor = c.captureStream(30).getVideoTracks()[0], id = Math.random().toString(36).slice(2), basis = "meertesla/" + code;
+  let pc = null, groet = 0;
+  const klaar = () => { clearInterval(groet); mic.getTracks().forEach(t => t.stop()); $("ga").disabled = false; };
+  try {
+    const post = await openPost(basis + "/tel", async m => {
+      if (m.soort !== "aanbod" || m.id !== id || pc) return;
+      try {
+        clearInterval(groet); zeg("Tesla gevonden. Verbinden…");
+        pc = new RTCPeerConnection({ iceServers: [] });
+        volg(pc, () => { klaar(); zeg("Niet gelukt: Tesla gevonden, maar geen directe verbinding."); });
+        pc.ondatachannel = e => {
+          e.channel.onmessage = b => e.channel.send(b.data);
+          zeg("GELUKT: directe verbinding"); klaar(); $("invoer").hidden = true;
+          setTimeout(async () => $("cijfers").textContent = (await route(pc)).tekst, 1500);
+        };
+        await pc.setRemoteDescription({ type: "offer", sdp: m.sdp });
+        const tr = pc.getTransceivers().find(t => t.receiver.track.kind === "video");
+        tr.direction = "sendonly"; await tr.sender.replaceTrack(spoor);
+        await pc.setLocalDescription(await pc.createAnswer()); await verzameld(pc);
+        post(basis + "/auto", { soort: "antwoord", id, sdp: pc.localDescription.sdp });
+      } catch (e) { klaar(); fout(e); }
+    });
+    zeg("Tesla zoeken…");
+    const hallo = () => post(basis + "/auto", { soort: "hallo", id }); hallo(); groet = setInterval(hallo, 2000);
+    setTimeout(() => { if (!pc) { klaar(); zeg("Geen Tesla gevonden met deze code. Controleer de code."); } }, 30000);
+  } catch (e) { klaar(); fout(e); }
+};
+</script>
+</body>
+</html>
