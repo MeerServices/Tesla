@@ -21,7 +21,7 @@ public class BedieningService extends AccessibilityService {
     static volatile BedieningService nu;
     private final Handler hoofd = new Handler(Looper.getMainLooper());
     private GestureDescription.StrokeDescription lijn;
-    private View donker;
+    private volatile View donker;
     private Aanraking aanraking;
 
     @Override protected void onServiceConnected() {
@@ -44,6 +44,8 @@ public class BedieningService extends AccessibilityService {
 
     void opdracht(JSONObject j) { hoofd.post(() -> voerUit(j)); }
 
+    void donker(boolean aan) { hoofd.post(() -> { zetDonker(aan); SpiegelService.bedieningGewijzigd(); }); }
+
     void los() { hoofd.post(() -> { aanraking.los(); zetDonker(false); }); }
 
     private void voerUit(JSONObject j) {
@@ -57,7 +59,6 @@ public class BedieningService extends AccessibilityService {
             case "terug" -> performGlobalAction(GLOBAL_ACTION_BACK);
             case "home" -> performGlobalAction(GLOBAL_ACTION_HOME);
             case "recent" -> performGlobalAction(GLOBAL_ACTION_RECENTS);
-            case "donker" -> { zetDonker(j.optBoolean("aan")); SpiegelService.bedieningGewijzigd(); }
             default -> { }
         }
     }
@@ -78,7 +79,7 @@ public class BedieningService extends AccessibilityService {
     }
 
     /** Een onzichtbaar venster van 1 pixel dat de helderheid op het minimum zet. Het gedeelde beeld verandert niet. */
-    void zetDonker(boolean aan) {
+    private void zetDonker(boolean aan) {
         WindowManager w = getSystemService(WindowManager.class);
         if (!aan) {
             if (donker != null) { try { w.removeView(donker); } catch (RuntimeException ignored) { } donker = null; }

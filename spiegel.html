@@ -37,7 +37,7 @@ svg{width:28px;height:28px;fill:none;stroke:currentColor;stroke-width:1.8;stroke
   <p>Gebruik dit alleen als je geparkeerd staat.</p>
   <button id="nieuw">Nieuwe koppelcode</button><a class="knop" href="./">Startscherm</a>
   <p id="servers"></p>
-  <p>Versie 1.1</p>
+  <p>Versie 1.2</p>
 </div>
 <p id="cijfers" hidden></p>
 <p id="tip" role="status" hidden></p>
@@ -45,7 +45,7 @@ svg{width:28px;height:28px;fill:none;stroke:currentColor;stroke-width:1.8;stroke
   <button id="terug"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg>Terug</button>
   <button id="home"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 11l8-7 8 7v9H4z"/></svg>Home</button>
   <button id="recent"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4h13v13M4 7h13v13H4z"/></svg>Recent</button>
-  <button id="donker" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 14A8.500 8.500 0 1 1 10 4a7 7 0 0 0 10 10Z"/></svg>Donker</button>
+  <button id="donker" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 14A8.500 8.500 0 1 1 10 4a7 7 0 0 0 10 10Z"/></svg><span id="donkerTekst">Donker</span></button>
   <button id="vol"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/></svg>Volledig</button>
   <button id="info" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 11v6M12 7h.01M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18Z"/></svg>Info</button>
   <a class="knop" href="./"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z"/></svg>Menu</a>
@@ -141,7 +141,7 @@ async function ontvang(t) {
 async function bied() {
   if (pc) pc.close();
   aanbod = null; const id = ronde, p = pc = new RTCPeerConnection({ iceServers: [] }), tr = p.addTransceiver("video", { direction: "recvonly" });
-  stand = {}; kanaal = p.createDataChannel("bediening"); kanaal.onmessage = e => { try { stand = JSON.parse(e.data); } catch (x) {} $("donker").setAttribute("aria-pressed", !!stand.donker); };
+  stand = {}; kanaal = p.createDataChannel("bediening"); kanaal.onmessage = e => { try { stand = JSON.parse(e.data); } catch (x) {} $("donker").setAttribute("aria-pressed", !!stand.donker); $("donkerTekst").textContent = stand.zwart ? "Scherm uit" : "Donker"; };
   wacht("Telefoon gevonden. Verbinden…");
   try {
     const c = RTCRtpReceiver.getCapabilities("video").codecs, h = x => /h264/i.test(x.mimeType);
@@ -163,7 +163,7 @@ let vinger = null, laatste = null, gepland = false, tipTijd = 0;
 function tip(t) { $("tip").textContent = t; $("tip").hidden = false; clearTimeout(tipTijd); tipTijd = setTimeout(() => $("tip").hidden = true, 6000); }
 function zend(o) {
   if (!kanaal || kanaal.readyState !== "open") return false;
-  if (!stand.bediening) { if (o.t !== "m" && o.t !== "u") tip("Aanraken staat nog uit. Open Tesla Spiegel op je telefoon en zet de bediening aan bij Toegankelijkheid."); return false; }
+  if (!stand.bediening && !(o.t === "donker" && stand.kanDonker)) { if (o.t !== "m" && o.t !== "u") tip("Aanraken staat nog uit. Open Tesla Spiegel op je telefoon en zet de bediening aan bij Toegankelijkheid."); return false; }
   kanaal.send(JSON.stringify(o)); return true;
 }
 function plek(e, klem) {                                   // van Tesla-scherm naar telefoonscherm, zonder de zwarte randen

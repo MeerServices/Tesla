@@ -15,12 +15,17 @@ import android.widget.EditText;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
+import rikka.shizuku.Shizuku;
 
 public class MainActivity extends Activity {
     private TextView status;
     private EditText code;
     private Button knop;
-    private TextView bediening;
+    private TextView bediening, shizuku;
+    private Button shizukuKnop;
+    private final Shizuku.OnRequestPermissionResultListener antwoord = (c, r) -> runOnUiThread(() -> { SpiegelService.bedieningGewijzigd(); toon(); });
+    private final Shizuku.OnBinderReceivedListener komt = () -> runOnUiThread(this::toon);
+    private final Shizuku.OnBinderDeadListener gaat = () -> runOnUiThread(this::toon);
     private SharedPreferences bewaard;
 
     @Override protected void onCreate(Bundle b) {
@@ -30,7 +35,7 @@ public class MainActivity extends Activity {
         LinearLayout l = new LinearLayout(this);
         l.setOrientation(LinearLayout.VERTICAL);
         l.setPadding(r, r, r, r);
-        tekst(l, 26, "Tesla Spiegel 1.1");
+        tekst(l, 26, "Tesla Spiegel 1.2");
         tekst(l, 16, "1. Zet je hotspot en mobiele data aan en verbind de Tesla met je hotspot.\n2. Open in de Tesla: meerservices.github.io/Tesla/spiegel.html\n3. Typ hieronder de koppelcode van de Tesla. Dat hoeft maar een keer.\n4. Tik op Start en kies het hele scherm.");
         code = new EditText(this);
         code.setHint("Koppelcode");
@@ -53,11 +58,18 @@ public class MainActivity extends Activity {
         info.setText("App-info (bij beperkte instelling)");
         info.setOnClickListener(v -> startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", getPackageName(), null))));
         l.addView(info);
+        shizuku = tekst(l, 18, "");
+        shizukuKnop = new Button(this);
+        shizukuKnop.setOnClickListener(v -> shizukuStap());
+        l.addView(shizukuKnop);
         tekst(l, 14, "Alles op je scherm is in de auto te zien, ook meldingen. Geluid gaat via bluetooth. Gebruik dit alleen als je geparkeerd staat.");
         ScrollView s = new ScrollView(this);
         s.setFitsSystemWindows(true);
         s.addView(l);
         setContentView(s);
+        Shizuku.addRequestPermissionResultListener(antwoord);
+        Shizuku.addBinderReceivedListener(komt);
+        Shizuku.addBinderDeadListener(gaat);
         if (Build.VERSION.SDK_INT >= 33) requestPermissions(new String[] { Manifest.permission.POST_NOTIFICATIONS }, 2);
     }
 
@@ -72,6 +84,22 @@ public class MainActivity extends Activity {
 
     @Override protected void onResume() { super.onResume(); SpiegelService.gewijzigd = () -> runOnUiThread(this::toon); toon(); }
     @Override protected void onPause() { SpiegelService.gewijzigd = null; super.onPause(); }
+
+    @Override protected void onDestroy() {
+        Shizuku.removeRequestPermissionResultListener(antwoord);
+        Shizuku.removeBinderReceivedListener(komt);
+        Shizuku.removeBinderDeadListener(gaat);
+        super.onDestroy();
+    }
+
+    private void shizukuStap() {
+        if (Zwart.stand() == Zwart.TOESTEMMING) {
+            try { Shizuku.requestPermission(3); } catch (RuntimeException e) { shizuku.setText("Shizuku reageert niet: " + e.getMessage()); }
+            return;
+        }
+        Intent app = getPackageManager().getLaunchIntentForPackage("moe.shizuku.privileged.api");
+        startActivity(app != null ? app : new Intent(Intent.ACTION_VIEW, Uri.parse("https://shizuku.rikka.app/download/")));
+    }
 
     private void wissel() {
         if (SpiegelService.actief) { stopService(new Intent(this, SpiegelService.class)); return; }
@@ -93,6 +121,12 @@ public class MainActivity extends Activity {
         knop.setText(SpiegelService.actief ? "Stop" : "Start");
         code.setEnabled(!SpiegelService.actief);
         status.setText(SpiegelService.status);
+        int s = Zwart.stand();
+        boolean er = getPackageManager().getLaunchIntentForPackage("moe.shizuku.privileged.api") != null;
+        shizuku.setText(s == Zwart.KLAAR ? "Scherm echt uit: klaar voor gebruik"
+            : s == Zwart.TOESTEMMING ? "Scherm echt uit: geef nog toestemming"
+            : er ? "Scherm echt uit: start Shizuku eerst" : "Scherm echt uit: installeer Shizuku eerst");
+        shizukuKnop.setText(s == Zwart.TOESTEMMING ? "Toestemming geven" : er ? "Shizuku openen" : "Shizuku downloaden");
         bediening.setText(BedieningService.nu != null ? "Bediening vanaf de Tesla: aan"
             : "Bediening vanaf de Tesla: uit\nZet bij Toegankelijkheid > Geinstalleerde apps Tesla Spiegel bediening aan. Meldt Android een beperkte instelling? Open dan App-info, tik op de drie puntjes en sta beperkte instellingen toe.");
     }

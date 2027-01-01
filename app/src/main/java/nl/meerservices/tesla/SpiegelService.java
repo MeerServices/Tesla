@@ -67,6 +67,8 @@ public class SpiegelService extends Service {
     private VideoTrack spoor;
     private PeerConnection pc;
     private DataChannel kanaal;
+    private Zwart zwart;
+    private int tel;
     private PowerManager.WakeLock wakker;
     private static volatile SpiegelService nu;
     private String id, antwoord;
@@ -84,10 +86,7 @@ public class SpiegelService extends Service {
     @Override public int onStartCommand(Intent i, int vlaggen, int startId) {
         if (i == null || STOP.equals(i.getAction())) { stopSelf(); return START_NOT_STICKY; }
         if (LICHT.equals(i.getAction())) {
-            BedieningService b = BedieningService.nu;
-            if (b != null) b.zetDonker(false);
-            bedieningGewijzigd();
-            if (!actief) stopSelf();
+            if (actief && werk != null) werk.post(() -> zetDonker(false)); else stopSelf();
             return START_NOT_STICKY;
         }
         if (actief) return START_NOT_STICKY;
@@ -124,6 +123,7 @@ public class SpiegelService extends Service {
 
     private void begin(String code, Intent uitkomst) throws Exception {
         sleutel = new Sleutel(code);
+        zwart = new Zwart(this, werk, this::stand);
         PeerConnectionFactory.initialize(PeerConnectionFactory.InitializationOptions.builder(getApplicationContext()).createInitializationOptions());
         egl = EglBase.create();
         PeerConnectionFactory.Options o = new PeerConnectionFactory.Options();
@@ -195,6 +195,7 @@ public class SpiegelService extends Service {
         @Override public void run() {
             if (gestopt) return;
             if (verbonden) textuur.forceFrame();
+            if (++tel % 4 == 0) zwart.hartslag();
             werk.postDelayed(this, 500);
         }
     };
@@ -242,9 +243,12 @@ public class SpiegelService extends Service {
     }
 
     private void stand() {
+        if (!gestopt && zwart != null) zwart.zoek();
         if (gestopt || kanaal == null || kanaal.state() != DataChannel.State.OPEN) return;
         BedieningService b = BedieningService.nu;
-        String t = "{\"bediening\":" + (b != null) + ",\"donker\":" + (b != null && b.isDonker()) + "}";
+        boolean echt = zwart.kan();
+        String t = "{\"bediening\":" + (b != null) + ",\"donker\":" + (zwart.uit || b != null && b.isDonker())
+            + ",\"kanDonker\":" + (echt || b != null) + ",\"zwart\":" + echt + "}";
         kanaal.send(new DataChannel.Buffer(ByteBuffer.wrap(t.getBytes(StandardCharsets.UTF_8)), false));
     }
 
@@ -257,16 +261,31 @@ public class SpiegelService extends Service {
             @Override public void onMessage(DataChannel.Buffer b) {
                 byte[] t = new byte[b.data.remaining()];
                 b.data.get(t);
-                BedieningService s = BedieningService.nu;
-                if (s == null || !verbonden || t.length > 300) return;
-                try { s.opdracht(new JSONObject(new String(t, StandardCharsets.UTF_8))); } catch (Exception ignored) { }
+                if (!verbonden || t.length > 300) return;
+                try {
+                    JSONObject j = new JSONObject(new String(t, StandardCharsets.UTF_8));
+                    BedieningService s = BedieningService.nu;
+                    if ("donker".equals(j.optString("t"))) { boolean aan = j.optBoolean("aan"); werk.post(() -> zetDonker(aan)); }
+                    else if (s != null) s.opdracht(j);
+                } catch (Exception ignored) { }
             }
         });
         stand();
     }
 
+    /** Liefst echt uit via Shizuku, anders op de laagste helderheid. */
+    private void zetDonker(boolean aan) {
+        if (gestopt) return;
+        BedieningService b = BedieningService.nu;
+        boolean echt = zwart.zet(aan);
+        if (b != null) b.donker(aan && !echt);
+        if (aan && !echt && zwart.kan()) meld("Scherm uitzetten lukt niet: " + zwart.fout);
+        stand();
+    }
+
     private void losLaten() {
         kanaal = null;
+        if (zwart != null) zwart.zet(false);
         BedieningService b = BedieningService.nu;
         if (b != null) b.los();
     }
@@ -369,6 +388,7 @@ public class SpiegelService extends Service {
                 gestopt = true;
                 nu = null;
                 losLaten();
+                if (zwart != null) zwart.stop();
                 if (wakker != null && wakker.isHeld()) wakker.release();
                 if (sleutel != null && id != null) stuur("stop", null);
                 for (Postbus p : posten) p.stop();
