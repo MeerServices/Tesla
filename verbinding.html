@@ -23,7 +23,7 @@ a{color:#63d2ba}
 </head>
 <body>
 <main>
-  <h1>Verbindingstest 2 (WebRTC)</h1>
+  <h1>Verbindingstest 2.1 (WebRTC)</h1>
   <div id="kies">
     <p>Open deze pagina op allebei. De Tesla moet met de hotspot van je telefoon verbonden zijn. Alleen geparkeerd gebruiken.</p>
     <div class="rij"><button id="auto">Dit is de Tesla</button><button id="tel">Dit is de telefoon</button></div>
@@ -32,9 +32,11 @@ a{color:#63d2ba}
     <p>Typ de code die op de Tesla staat. Chrome vraagt daarna om de microfoon. Die is alleen nodig om het adres van je telefoon te mogen gebruiken. Er wordt geen geluid verstuurd.</p>
     <div class="rij"><input id="vak" inputmode="numeric" maxlength="6" aria-label="Code van 6 cijfers" autocomplete="off"><button id="ga">Verbinden</button></div>
   </div>
+  <p id="let" hidden>Geen microfoontoestemming. Chrome verbergt nu het adres van je telefoon, waardoor het kan mislukken.</p>
   <div id="code" hidden></div>
   <p id="stand" role="status"></p>
   <p id="cijfers"></p>
+  <p id="servers"></p>
   <video id="beeld" autoplay muted playsinline hidden></video>
   <canvas id="bron" width="1280" height="720" hidden></canvas>
   <p><a href="./">Terug naar het startscherm</a></p>
@@ -49,15 +51,21 @@ const enc = new TextEncoder(), dec = new TextDecoder();
 function lengte(n) { const r = []; do { let b = n % 128; n = Math.floor(n / 128); r.push(n ? b | 128 : b); } while (n); return r; }
 function tekst(s) { const b = enc.encode(s); return [b.length >> 8, b.length & 255, ...b]; }
 function pakket(type, inhoud) { return new Uint8Array([type, ...lengte(inhoud.length), ...inhoud]); }
-function postbus(volledig, onderwerp, ontvang) {
-  const u = new URL(volledig), naam = u.username, geheim = u.password; u.username = u.password = ""; const url = u.href;   // openbare gastlogin
-  return new Promise((klaar, mis) => {
-    const ws = new WebSocket(url, "mqtt"); ws.binaryType = "arraybuffer";
-    let buf = new Uint8Array(0);
-    const t = setTimeout(() => { ws.close(); mis(new Error("geen antwoord")); }, 8000);
-    ws.onopen = () => ws.send(pakket(0x10, [...tekst("MQTT"), 4, naam ? 0xc2 : 2, 0, 60, ...tekst("tt" + Math.random().toString(36).slice(2, 12)), ...(naam ? [...tekst(naam), ...tekst(geheim)] : [])]));
-    ws.onerror = () => { clearTimeout(t); mis(new Error("geen verbinding")); };
-    ws.onmessage = e => {
+const contact = {};
+function toonContact() {
+  const op = Object.keys(contact).filter(k => contact[k]);
+  $("servers").textContent = "Hulpservers: " + (op.length ? op.join(", ") : "nog geen");
+}
+function postbus(volledig, onderwerp, ontvang, op) {       // blijft verbonden en herstelt zichzelf
+  const u = new URL(volledig), naam = u.username, geheim = u.password, host = u.hostname.split(".").slice(-2)[0];
+  u.username = u.password = ""; let ws = null, klaar = false;
+  function verbind() {
+    ws = new WebSocket(u.href, "mqtt"); ws.binaryType = "arraybuffer"; klaar = false;
+    const w = ws; let buf = new Uint8Array(0), slag = 0;
+    const t = setTimeout(() => !klaar && w.close(), 10000);
+    w.onopen = () => w.send(pakket(0x10, [...tekst("MQTT"), 4, naam ? 0xc2 : 2, 0, 60, ...tekst("tt" + Math.random().toString(36).slice(2, 12)), ...(naam ? [...tekst(naam), ...tekst(geheim)] : [])]));
+    w.onclose = () => { clearTimeout(t); clearInterval(slag); klaar = false; contact[host] = false; toonContact(); setTimeout(verbind, 3000); };
+    w.onmessage = e => {
       const d = new Uint8Array(e.data), n = new Uint8Array(buf.length + d.length); n.set(buf); n.set(d, buf.length); buf = n;
       for (;;) {
         if (buf.length < 2) return;
@@ -65,24 +73,45 @@ function postbus(volledig, onderwerp, ontvang) {
         do { if (p >= buf.length) return; b = buf[p++]; l += (b & 127) * m; m *= 128; } while (b & 128);
         if (buf.length < p + l) return;
         const type = buf[0] >> 4, in_ = buf.slice(p, p + l); buf = buf.slice(p + l);
-        if (type === 2) {
-          if (in_[1] !== 0) return mis(new Error("geweigerd"));
-          ws.send(pakket(0x82, [0, 1, ...tekst(onderwerp), 0]));
-        } else if (type === 9) {
-          clearTimeout(t); setInterval(() => ws.readyState === 1 && ws.send(new Uint8Array([0xc0, 0])), 30000);
-          klaar((naar, obj) => ws.readyState === 1 && ws.send(pakket(0x30, [...tekst(naar), ...enc.encode(JSON.stringify(obj))])));
-        } else if (type === 3) {
-          const tl = in_[0] * 256 + in_[1];
-          try { ontvang(JSON.parse(dec.decode(in_.slice(2 + tl)))); } catch (x) {}
-        }
+        if (type === 2) { if (in_[1] !== 0) return w.close(); w.send(pakket(0x82, [0, 1, ...tekst(onderwerp), 0])); }
+        else if (type === 9) {
+          if (in_[2] === 0x80) return w.close();
+          klaar = true; contact[host] = true; toonContact(); op();
+          slag = setInterval(() => w.readyState === 1 && w.send(new Uint8Array([0xc0, 0])), 20000);
+        } else if (type === 3) ontvang(dec.decode(in_.slice(2 + in_[0] * 256 + in_[1])));
       }
     };
-  });
+  }
+  verbind();
+  return (naar, t) => { if (klaar && ws.readyState === 1) ws.send(pakket(0x30, [...tekst(naar), ...enc.encode(t)])); };
 }
-async function openPost(onderwerp, ontvang) {        // beide kanten luisteren op alle servers
-  const r = (await Promise.allSettled(SERVERS.map(s => postbus(s, onderwerp, ontvang)))).filter(x => x.status === "fulfilled").map(x => x.value);
-  if (!r.length) throw new Error("De hulpserver is niet bereikbaar. Heeft dit apparaat internet?");
-  return (naar, obj) => r.forEach(f => f(naar, obj));
+function ntfy(onderwerp, ontvang, op) {                    // tweede route, via gewoon https
+  const plat = o => "https://ntfy.sh/" + o.replace(/\//g, "-"), bron = new EventSource(plat(onderwerp) + "/sse");
+  bron.addEventListener("open", () => { contact.ntfy = true; toonContact(); op(); });
+  bron.onerror = () => { contact.ntfy = false; toonContact(); };
+  bron.onmessage = e => { try { ontvang(JSON.parse(e.data).message); } catch (x) {} };
+  let vorige = 0;
+  return (naar, t, kort) => {                              // groeten hooguit eens per 12 s, vanwege de limiet
+    if (kort && Date.now() - vorige < 12000) return;
+    if (kort) vorige = Date.now();
+    fetch(plat(naar), { method: "POST", body: t, headers: { Cache: "no" } }).catch(() => {});
+  };
+}
+async function pers(obj) {                                 // maakt berichten klein genoeg voor elke route
+  const s = new Blob([JSON.stringify(obj)]).stream().pipeThrough(new CompressionStream("deflate-raw"));
+  return btoa(String.fromCharCode(...new Uint8Array(await new Response(s).arrayBuffer())));
+}
+async function pak(t) {
+  const s = new Blob([Uint8Array.from(atob(t), c => c.charCodeAt(0))]).stream().pipeThrough(new DecompressionStream("deflate-raw"));
+  return JSON.parse(await new Response(s).text());
+}
+function openPost(onderwerp, ontvang) {
+  return new Promise((klaar, mis) => {
+    const lees = t => { pak(t).then(ontvang).catch(() => {}); };
+    const op = () => klaar(async (naar, obj) => { const t = await pers(obj); r.forEach(f => f(naar, t, obj.soort === "hallo")); });
+    const r = [...SERVERS.map(s => postbus(s, onderwerp, lees, op)), ntfy(onderwerp, lees, op)];
+    setTimeout(() => mis(new Error("Geen enkele hulpserver is bereikbaar. Heeft dit apparaat internet?")), 20000);
+  });
 }
 const verzameld = pc => new Promise(r => {
   if (pc.iceGatheringState === "complete") return r();
@@ -107,10 +136,11 @@ const fout = e => zeg("Mislukt: " + e.message);
 $("auto").onclick = async () => {
   $("kies").hidden = true; zeg("Code ophalen…");
   const code = String(100000 + crypto.getRandomValues(new Uint32Array(1))[0] % 900000), basis = "meertesla/" + code;
-  let pc = null, post, ronde = "";
+  let pc = null, post, ronde = "", aanbod = null;
   try {
     post = await openPost(basis + "/auto", async m => {
       if (m.soort === "hallo" && m.id !== ronde) { ronde = m.id; await bied().catch(fout); }
+      else if (m.soort === "hallo" && aanbod && pc.signalingState === "have-local-offer") post(basis + "/tel", aanbod);
       else if (m.soort === "antwoord" && m.id === ronde && pc && pc.signalingState === "have-local-offer")
         await pc.setRemoteDescription({ type: "answer", sdp: m.sdp }).catch(fout);
     });
@@ -118,7 +148,7 @@ $("auto").onclick = async () => {
   $("code").textContent = code; $("code").hidden = false; zeg("Typ deze code op je telefoon.");
   async function bied() {
     if (pc) pc.close();
-    const id = ronde; zeg("Telefoon gevonden. Verbinden…");
+    const id = ronde; aanbod = null; zeg("Telefoon gevonden. Verbinden…");
     pc = new RTCPeerConnection({ iceServers: [] });
     const p = pc, tr = p.addTransceiver("video", { direction: "recvonly" }), kanaal = p.createDataChannel("meting");
     try {
@@ -140,7 +170,7 @@ $("auto").onclick = async () => {
       }, 1000);
     };
     await p.setLocalDescription(await p.createOffer()); await verzameld(p);
-    if (p === pc) post(basis + "/tel", { soort: "aanbod", id, sdp: p.localDescription.sdp });
+    if (p === pc) post(basis + "/tel", aanbod = { soort: "aanbod", id, sdp: p.localDescription.sdp });
   }
 };
 
@@ -152,7 +182,7 @@ $("ga").onclick = async () => {
   $("ga").disabled = true; zeg("Toestemming vragen…");
   let mic = null;
   try { mic = await navigator.mediaDevices.getUserMedia({ audio: true }); mic.getTracks().forEach(t => t.enabled = false); }
-  catch (e) { $("ga").disabled = false; return zeg("Zonder toestemming voor de microfoon verbergt Chrome het adres van je telefoon. Sta het toe en probeer opnieuw."); }
+  catch (e) { $("let").hidden = false; }
   try { await navigator.wakeLock.request("screen"); } catch (e) {}
   const c = $("bron"), x = c.getContext("2d"); c.hidden = false; let n = 0;
   const teken = () => {
@@ -163,13 +193,14 @@ $("ga").onclick = async () => {
   };
   teken(); setInterval(teken, 33);
   const spoor = c.captureStream(30).getVideoTracks()[0], id = Math.random().toString(36).slice(2), basis = "meertesla/" + code;
-  let pc = null, groet = 0;
-  const klaar = () => { clearInterval(groet); mic.getTracks().forEach(t => t.stop()); $("ga").disabled = false; };
+  let pc = null, groet = 0, antwoord = null, post = null;
+  const klaar = () => { clearInterval(groet); if (mic) mic.getTracks().forEach(t => t.stop()); $("ga").disabled = false; };
   try {
-    const post = await openPost(basis + "/tel", async m => {
-      if (m.soort !== "aanbod" || m.id !== id || pc) return;
+    post = await openPost(basis + "/tel", async m => {
+      if (m.soort !== "aanbod" || m.id !== id) return;
+      if (pc) { if (antwoord) post(basis + "/auto", antwoord); return; }
       try {
-        clearInterval(groet); zeg("Tesla gevonden. Verbinden…");
+        zeg("Tesla gevonden. Verbinden…");
         pc = new RTCPeerConnection({ iceServers: [] });
         volg(pc, () => { klaar(); zeg("Niet gelukt: Tesla gevonden, maar geen directe verbinding."); });
         pc.ondatachannel = e => {
@@ -181,12 +212,12 @@ $("ga").onclick = async () => {
         const tr = pc.getTransceivers().find(t => t.receiver.track.kind === "video");
         tr.direction = "sendonly"; await tr.sender.replaceTrack(spoor);
         await pc.setLocalDescription(await pc.createAnswer()); await verzameld(pc);
-        post(basis + "/auto", { soort: "antwoord", id, sdp: pc.localDescription.sdp });
+        post(basis + "/auto", antwoord = { soort: "antwoord", id, sdp: pc.localDescription.sdp });
       } catch (e) { klaar(); fout(e); }
     });
     zeg("Tesla zoeken…");
-    const hallo = () => post(basis + "/auto", { soort: "hallo", id }); hallo(); groet = setInterval(hallo, 2000);
-    setTimeout(() => { if (!pc) { klaar(); zeg("Geen Tesla gevonden met deze code. Controleer de code."); } }, 30000);
+    const hallo = () =>  post(basis + "/auto", { soort: "hallo", id }); hallo(); groet = setInterval(hallo, 2000);
+    setTimeout(() => { if (!pc) { klaar(); zeg("Geen Tesla gevonden met deze code. Kijk of de Tesla dezelfde code nog toont."); } }, 60000);
   } catch (e) { klaar(); fout(e); }
 };
 </script>
