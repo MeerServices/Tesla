@@ -49,7 +49,7 @@ public class MainActivity extends Activity {
         LinearLayout l = new LinearLayout(this);
         l.setOrientation(LinearLayout.VERTICAL);
         l.setPadding(r, r, r, r);
-        tekst(l, 26, "Tesla Spiegel 1.4");
+        tekst(l, 26, "Tesla Spiegel 1.5");
         LinearLayout twee = new LinearLayout(this);
         alles = groot(twee);
         alles.setText("Spiegel\nalles");

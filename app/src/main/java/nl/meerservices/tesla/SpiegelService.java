@@ -74,6 +74,7 @@ public class SpiegelService extends Service {
     private static volatile SpiegelService nu;
     private String id, antwoord;
     private volatile boolean verbonden, gestopt;
+    private boolean hapert, eerder;                              // eerder = er is al eens beeld geweest
     private int breedte, hoogte;
 
     @Override public IBinder onBind(Intent i) { return null; }
@@ -207,7 +208,7 @@ public class SpiegelService extends Service {
             if (pc == null) {
                 boolean post = false;
                 for (Postbus p : posten) post |= p.klaar;
-                meld(post ? "Tesla zoeken…" : "Geen internet voor het koppelen. Staat mobiele data aan?");
+                meld(post ? eerder ? "Wachten op de Tesla. Het beeld komt vanzelf terug." : "Tesla zoeken…" : "Geen internet voor het koppelen. Staat mobiele data aan?");
                 stuur("hallo", null);
             }
             werk.postDelayed(this, 2000);
@@ -228,6 +229,11 @@ public class SpiegelService extends Service {
             if (gestopt) return;
             try {
                 JSONObject j = new JSONObject(sleutel.open(t));
+                if ("zoek".equals(j.optString("soort"))) {       // de Tesla is er weer: niet wachten op de volgende groet
+                    if (hapert) opnieuw();
+                    if (pc == null) stuur("hallo", null);
+                    return;
+                }
                 if (!"aanbod".equals(j.optString("soort")) || !id.equals(j.optString("id"))) return;
                 if (pc == null) neemAan(j.getString("sdp"));
                 else if (antwoord != null) stuur("antwoord", antwoord);
@@ -302,7 +308,7 @@ public class SpiegelService extends Service {
     private void opnieuw() {
         losLaten();
         if (pc != null) { PeerConnection oud = pc; pc = null; oud.dispose(); }
-        verbonden = false;
+        verbonden = hapert = false;
         antwoord = null;
         id = UUID.randomUUID().toString();
     }
@@ -334,7 +340,7 @@ public class SpiegelService extends Service {
                 }, new MediaConstraints());
             }
         }, new SessionDescription(SessionDescription.Type.OFFER, sdp));
-        werk.postDelayed(() -> { if (deze.equals(id) && !verbonden) { meld("Geen verbinding. Opnieuw proberen…"); opnieuw(); } }, 20000);
+        werk.postDelayed(() -> { if (deze.equals(id) && !verbonden) { meld("Geen verbinding. Opnieuw proberen…"); opnieuw(); } }, 12000);
     }
 
     private void grenzen() {
@@ -371,9 +377,13 @@ public class SpiegelService extends Service {
             werk.post(() -> {
                 if (gestopt || !ronde.equals(id)) return;
                 verbonden = s == PeerConnection.PeerConnectionState.CONNECTED;
-                if (verbonden) meld("Verbonden met de Tesla");
+                hapert = s == PeerConnection.PeerConnectionState.DISCONNECTED;
+                if (verbonden) { eerder = true; meld("Verbonden met de Tesla"); }
                 else if (s == PeerConnection.PeerConnectionState.FAILED) { meld("Verbinding weg. Opnieuw zoeken…"); opnieuw(); }
-                else if (s == PeerConnection.PeerConnectionState.DISCONNECTED) meld("Verbinding hapert…");
+                else if (hapert) {
+                    meld("Verbinding hapert…");
+                    werk.postDelayed(() -> { if (!gestopt && ronde.equals(id) && hapert) opnieuw(); }, 4000);
+                }
             });
         }
         @Override public void onIceGatheringChange(PeerConnection.IceGatheringState s) {
