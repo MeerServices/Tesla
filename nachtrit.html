@@ -1,0 +1,164 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Nachtrit</title>
+<style>
+:root{color-scheme:dark}*{box-sizing:border-box}[hidden]{display:none!important}
+html,body{margin:0;height:100%;overflow:hidden;background:#07131a;color:#f4efe2;font:22px/1.4 system-ui,Roboto,Arial,sans-serif;-webkit-tap-highlight-color:transparent}
+canvas{position:absolute;inset:0;width:100%;height:100%}
+#klok{position:absolute;left:0;right:0;top:9%;text-align:center;pointer-events:none;transition:transform 4s}
+#tijd{font-size:min(26vw,30vh);font-weight:200;line-height:1;letter-spacing:-.02em;font-variant-numeric:tabular-nums}
+#datum{font-size:min(4vw,30px);opacity:.8}
+#zin{margin:28px 6% 0;text-align:center;font-size:min(5vw,34px);font-weight:500;text-shadow:0 2px 12px #000;pointer-events:none}
+#balk{position:absolute;left:0;right:0;bottom:0;display:flex;flex-wrap:wrap;gap:10px;justify-content:center;padding:16px;transition:opacity .5s}
+#balk.weg{opacity:0;pointer-events:none}
+button,a{font:inherit;min-height:64px;display:inline-flex;align-items:center;padding:0 24px;border-radius:14px;border:1px solid rgba(255,255,255,.28);background:rgba(7,19,26,.82);color:inherit;text-decoration:none}
+#praat{background:#f2b84b;color:#1d1403;border:0;font-weight:600}
+#praat.luistert{background:#7fe3d0}
+:focus-visible{outline:3px solid #7fe3d0;outline-offset:3px}
+#vragen{flex-basis:100%;display:flex;flex-wrap:wrap;gap:10px;justify-content:center}
+#kan{flex-basis:100%;margin:0;text-align:center;font-size:16px;opacity:.75}
+</style>
+</head>
+<body>
+<canvas id="c" aria-hidden="true"></canvas>
+<div id="klok"><div id="tijd"></div><div id="datum"></div><p id="zin" role="status"></p></div>
+<div id="balk">
+  <div id="vragen" hidden></div>
+  <button id="praat">Praat met Nova</button><button id="kleur">Andere kleur</button><button id="vol">Volledig scherm</button><a href="./">Startscherm</a>
+  <p id="kan"></p>
+</div>
+<script>
+"use strict";
+const $ = i => document.getElementById(i);
+/* ---------- Beeld ---------- */
+const KLEUREN = [
+  { lucht: ["#07131a", "#123a47", "#e0894a"], lijn: "#7fe3d0", stad: "#0a1c24", raam: "#f2b84b" },
+  { lucht: ["#0b1020", "#26386b", "#c9d36a"], lijn: "#c9d36a", stad: "#0c142b", raam: "#f0f3c4" },
+  { lucht: ["#140c08", "#5a2a18", "#f2c879"], lijn: "#f29a4b", stad: "#1c0f09", raam: "#ffe3a8" }
+];
+let kl = 0; try { kl = Number(localStorage.getItem("nachtrit-kleur")) % KLEUREN.length || 0; } catch (e) {}
+const c = $("c"), x = c.getContext("2d", { alpha: false });
+let B, H, hor, stil, stad = [], sterren = [], golf = 0, doel = 0;
+const rust = matchMedia("(prefers-reduced-motion: reduce)").matches;
+function gok(n) { const s = Math.sin(n * 127.1) * 43758.5453; return s - Math.floor(s); }
+function bouw() {                                    // stilstaand deel een keer tekenen, dat scheelt rekenwerk
+  const s = Math.min(1, 1280 / Math.max(innerWidth, innerHeight));
+  B = c.width = Math.round(innerWidth * s); H = c.height = Math.round(innerHeight * s); hor = Math.round(H * .6);
+  const k = KLEUREN[kl]; stil = document.createElement("canvas"); stil.width = B; stil.height = H;
+  const y = stil.getContext("2d"), g = y.createLinearGradient(0, 0, 0, hor);
+  g.addColorStop(0, k.lucht[0]); g.addColorStop(.62, k.lucht[1]); g.addColorStop(1, k.lucht[2]);
+  y.fillStyle = g; y.fillRect(0, 0, B, hor); y.fillStyle = k.lucht[0]; y.fillRect(0, hor, B, H - hor);
+  sterren = Array.from({ length: 70 }, (_, i) => [gok(i) * B, gok(i + 99) * hor * .6, gok(i + 7) * 6]);
+  stad = []; y.fillStyle = k.stad; let px = 0, i = 0;
+  while (px < B) {
+    const b = B * (.025 + gok(i + 20) * .05), m = 1 - Math.abs((px + b / 2) / B - .5) * 1.5, h = hor * (.05 + gok(i + 50) * .2 * Math.max(.25, m));
+    y.fillRect(px, hor - h, b + 1, h);
+    for (let r = 8; r < h - 6; r += 13) for (let q = 6; q < b - 7; q += 11) if (gok(i * 31 + r * 7 + q) > .62) stad.push([px + q, hor - h + r, gok(r + q + i) * 20]);
+    px += b; i++;
+  }
+  document.body.style.background = k.lucht[0];
+}
+let vorig = 0;
+function teken(t) {
+  requestAnimationFrame(teken);
+  if (document.hidden || t - vorig < 32) return; vorig = t;
+  const k = KLEUREN[kl], s = t / 1000, rij = rust ? 0 : s * .55 % 1;
+  x.drawImage(stil, 0, 0);
+  x.fillStyle = "#fff"; for (const [a, b, f] of sterren) { x.globalAlpha = .25 + .5 * Math.abs(Math.sin(s * .5 + f)); x.fillRect(a, b, 2, 2); }
+  x.fillStyle = k.raam; for (const [a, b, f] of stad) { x.globalAlpha = Math.sin(s * .2 + f) > -.7 ? .85 : .12; x.fillRect(a, b, 4, 6); }
+  x.globalAlpha = 1; x.strokeStyle = k.lijn; x.lineWidth = 2;
+  const bocht = rust ? 0 : Math.sin(s * .16) * B * .12, D = H - hor, mid = z => B / 2 + bocht * (1 - z) * (1 - z), br = z => B * (.012 + .6 * z);
+  for (let i = 0; i < 14; i++) {                   // dwarslijnen komen op je af
+    const z = Math.pow((i + rij) / 14, 2.4), y = hor + D * z; x.globalAlpha = Math.min(.5, z * 2 + .06);
+    x.beginPath(); x.moveTo(0, y); x.lineTo(mid(z) - br(z), y); x.moveTo(mid(z) + br(z), y); x.lineTo(B, y); x.stroke();
+  }
+  x.globalAlpha = .95; x.lineWidth = 3;
+  for (const kant of [-1, 1]) { x.beginPath(); for (let i = 0; i <= 20; i++) { const z = Math.pow(i / 20, 2); x.lineTo(mid(z) + kant * br(z), hor + D * z); } x.stroke(); }
+  x.fillStyle = k.raam;
+  for (let i = 0; i < 9; i++) {                    // middenstrepen
+    const a = Math.pow((i + rij) / 9, 2.4), b = Math.pow((i + rij + .45) / 9, 2.4), w = z => B * .012 * z + .5;
+    x.beginPath(); x.moveTo(mid(a) - w(a), hor + D * a); x.lineTo(mid(a) + w(a), hor + D * a); x.lineTo(mid(b) + w(b), hor + D * b); x.lineTo(mid(b) - w(b), hor + D * b); x.fill();
+  }
+  golf += (doel - golf) * .15;
+  if (golf > .02) {                                // Nova praat: een rond kompas van streepjes
+    const cx = B / 2, cy = hor * .88, r = Math.min(B, H) * .07; x.strokeStyle = k.lijn; x.lineWidth = 3; x.globalAlpha = Math.min(1, golf * 1.5);
+    for (let i = 0; i < 36; i++) { const a = i / 36 * Math.PI * 2, l = r * (1.1 + golf * .5 * Math.abs(Math.sin(s * 9 + i * 1.7) * Math.sin(s * 3.1 + i))); x.beginPath(); x.moveTo(cx + Math.cos(a) * r, cy + Math.sin(a) * r); x.lineTo(cx + Math.cos(a) * l, cy + Math.sin(a) * l); x.stroke(); }
+  }
+  x.globalAlpha = 1;
+}
+function klok() {
+  const n = new Date();
+  $("tijd").textContent = n.toLocaleTimeString("nl-NL", { hour: "2-digit", minute: "2-digit" });
+  $("datum").textContent = n.toLocaleDateString("nl-NL", { weekday: "long", day: "numeric", month: "long" });
+  $("klok").style.transform = `translate(${Math.sin(n.getMinutes()) * 14}px,${Math.cos(n.getMinutes() * 1.3) * 10}px)`;   // tegen inbranden
+}
+onresize = bouw; bouw(); klok(); setInterval(klok, 5000); requestAnimationFrame(teken);
+
+/* ---------- Nova ---------- */
+const Herken = window.SpeechRecognition || window.webkitSpeechRecognition;
+let oor = null, zinTijd = 0, stemmen = [];
+const laadStemmen = () => { stemmen = window.speechSynthesis ? speechSynthesis.getVoices() : []; toonKan(); };
+const nlStem = () => stemmen.find(s => /^nl[-_]NL/i.test(s.lang)) || stemmen.find(s => /^nl/i.test(s.lang));
+function toonKan() { $("kan").textContent = "Luisteren: " + (Herken ? "mogelijk" : "niet in deze browser") + ". Nederlandse stem: " + (nlStem() ? "ja" : "nee") + ". Versie 1.0"; }
+if (window.speechSynthesis) speechSynthesis.onvoiceschanged = laadStemmen;
+laadStemmen();
+function zeg(t, na) {
+  $("zin").textContent = t; clearTimeout(zinTijd); let af = false;
+  const klaar = () => { if (af) return; af = true; doel = 0; zinTijd = setTimeout(() => $("zin").textContent = "", 5000); if (na) na(); };
+  doel = 1; setTimeout(klaar, 2500 + t.length * 90);    // ook als de browser niets terugmeldt
+  const s = nlStem(); if (!s) return;
+  speechSynthesis.cancel(); const u = new SpeechSynthesisUtterance(t); u.voice = s; u.lang = s.lang; u.pitch = .8; u.rate = .98; u.onend = u.onerror = klaar; speechSynthesis.speak(u);
+}
+const ga = url => () => { location.href = url; };
+function groet() { const u = new Date().getHours(); return u < 6 ? "Goedenacht" : u < 12 ? "Goedemorgen" : u < 18 ? "Goedemiddag" : "Goedenavond"; }
+const GRAPPEN = ["Ik ken de kortste weg naar huis. Die gaat alleen langs elke snackbar.", "Ik heb nooit een lekke band in mijn software.", "Vroeger had je een kaart in het dashboardkastje. Nu heb je mij, en het kastje is nog steeds vol."];
+const ANTWOORDEN = [
+  [/hoe laat|tijd/, () => zeg("Het is " + new Date().toLocaleTimeString("nl-NL", { hour: "numeric", minute: "2-digit" }) + ".")],
+  [/welke dag|datum|vandaag/, () => zeg("Het is " + new Date().toLocaleDateString("nl-NL", { weekday: "long", day: "numeric", month: "long" }) + ".")],
+  [/wie ben|hoe heet|jouw naam/, () => zeg("Ik ben Nova, je bijrijder.")],
+  [/kleur/, () => { wissel(); zeg("Zo, een andere lucht."); }],
+  [/agenda/, () => zeg("Ik open de gezinsagenda.", ga("https://meerservices.github.io/gezinsagenda/"))],
+  [/telefoon|spiegel/, () => zeg("Ik zoek je telefoon.", ga("spiegel.html"))],
+  [/kaart|navig|route/, () => zeg("Ik open de kaart.", ga("https://www.google.com/maps"))],
+  [/regen|weer\b|buien/, () => zeg("Ik kijk of er regen komt.", ga("https://www.buienradar.nl/"))],
+  [/start ?scherm|terug|menu/, () => zeg("Terug naar het startscherm.", ga("./"))],
+  [/grap|mop|leuk/, () => zeg(GRAPPEN[Math.floor(Math.random() * GRAPPEN.length)])],
+  [/dank|bedankt/, () => zeg("Graag gedaan.")],
+  [/hallo|hoi|hey|goede/, () => zeg(groet() + ". Waar gaan we heen?")]
+];
+function verwerk(t) {
+  const r = ANTWOORDEN.find(([p]) => p.test(t.toLowerCase()));
+  if (r) r[1](); else zeg("Dat ken ik nog niet. Vraag bijvoorbeeld hoe laat het is, of zeg: open de agenda.");
+}
+function toonVragen() {
+  $("vragen").hidden = false;
+  if (!$("vragen").children.length) for (const t of ["Hallo Nova", "Hoe laat is het?", "Vertel een grap", "Komt er regen?", "Open de agenda"]) {
+    const b = document.createElement("button"); b.textContent = t; b.onclick = () => verwerk(t); $("vragen").append(b);
+  }
+}
+$("praat").onclick = () => {
+  if (oor) { oor.stop(); return; }
+  if (!Herken) { toonVragen(); return zeg("Ik kan je hier niet horen. Tik op een vraag."); }
+  if (window.speechSynthesis) speechSynthesis.cancel();
+  const o = oor = new Herken(); let iets = false; o.lang = "nl-NL"; o.interimResults = false;
+  const klaar = () => { oor = null; $("praat").textContent = "Praat met Nova"; $("praat").classList.remove("luistert"); };
+  o.onresult = e => { iets = true; const t = e.results[0][0].transcript; $("zin").textContent = "\u201C" + t + "\u201D"; setTimeout(() => verwerk(t), 500); };
+  o.onerror = e => { iets = true; toonVragen(); zeg(e.error === "no-speech" ? "Ik hoorde niets. Probeer het nog eens." : e.error === "not-allowed" ? "Ik mag de microfoon niet gebruiken. Tik op een vraag." : "Luisteren lukt hier niet. Tik op een vraag."); };
+  o.onend = () => { klaar(); if (!iets) { toonVragen(); zeg("Ik hoorde niets. Probeer het nog eens."); } };
+  $("praat").textContent = "Ik luister…"; $("praat").classList.add("luistert");
+  try { o.start(); } catch (e) { klaar(); toonVragen(); zeg("Luisteren lukt hier niet. Tik op een vraag."); }
+};
+function wissel() { kl = (kl + 1) % KLEUREN.length; try { localStorage.setItem("nachtrit-kleur", kl); } catch (e) {} bouw(); }
+$("kleur").onclick = wissel;
+$("vol").onclick = () => document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen().catch(() => {});
+let wegTijd = 0;
+function wakker() { $("balk").classList.remove("weg"); clearTimeout(wegTijd); wegTijd = setTimeout(() => { if (!oor) { $("balk").classList.add("weg"); $("vragen").hidden = true; } }, 9000); }
+addEventListener("pointerdown", wakker); addEventListener("keydown", wakker); wakker();
+const houWakker = () => navigator.wakeLock && navigator.wakeLock.request("screen").catch(() => {});
+houWakker(); document.addEventListener("visibilitychange", () => document.hidden || houWakker());
+</script>
+</body>
+</html>

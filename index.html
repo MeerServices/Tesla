@@ -56,16 +56,18 @@ footer{margin-top:30px;color:var(--zacht);font-size:17px}
 <main id="start">
   <header>
     <div id="klok"></div><div id="datum"></div>
+    <button id="naarNacht">Nachtrit</button>
     <button id="naarTest">Browsertest</button>
     <button id="aanpassen">Aanpassen</button>
   </header>
   <div id="balk" hidden>
     <p>Tik op een tegel om die te wijzigen.</p>
     <button id="toevoegen" class="hoofd">Tegel toevoegen</button>
+    <button id="autoNacht"></button>
     <button id="herstel" class="gevaar">Standaard terugzetten</button>
   </div>
   <div id="groepen"></div>
-  <footer>Versie 1.6. Tegels worden alleen in deze browser bewaard.</footer>
+  <footer>Versie 1.7. Tegels worden alleen in deze browser bewaard.</footer>
 </main>
 
 <main id="test" hidden>
@@ -210,6 +212,15 @@ function klok() {
   $("datum").textContent = n.toLocaleDateString("nl-NL", { weekday: "long", day: "numeric", month: "long" });
 }
 klok(); setInterval(klok, 5000); teken();
+
+/* Nachtrit: met de knop, of vanzelf na 5 minuten niets doen */
+const nachtAan = () => { try { return localStorage.getItem("nachtrit-auto") === "1"; } catch (e) { return false; } };
+const toonAuto = () => $("autoNacht").textContent = "Nachtrit na 5 minuten: " + (nachtAan() ? "aan" : "uit");
+$("naarNacht").onclick = () => { location.href = "nachtrit.html"; };
+$("autoNacht").onclick = () => { try { localStorage.setItem("nachtrit-auto", nachtAan() ? "0" : "1"); } catch (e) {} toonAuto(); };
+let laatst = Date.now(); addEventListener("pointerdown", () => laatst = Date.now());
+setInterval(() => { if (nachtAan() && !document.hidden && !$("start").hidden && !$("venster").open && Date.now() - laatst > 300000) location.href = "nachtrit.html"; }, 5000);
+toonAuto();
 
 /* ---------- Browsertest ---------- */
 function toon(test) { $("start").hidden = test; $("test").hidden = !test; scrollTo(0, 0); }
