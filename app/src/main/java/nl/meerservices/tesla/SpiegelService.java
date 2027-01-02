@@ -11,12 +11,17 @@ import android.content.pm.ServiceInfo;
 import android.content.res.Configuration;
 import android.hardware.display.DisplayManager;
 import android.hardware.display.VirtualDisplay;
+import android.location.Location;
+import android.location.LocationListener;
+import android.location.LocationManager;
 import android.media.projection.MediaProjection;
 import android.media.projection.MediaProjectionManager;
 import android.os.Handler;
+import android.os.Bundle;
 import android.os.HandlerThread;
 import android.os.IBinder;
 import android.os.PowerManager;
+import android.os.SystemClock;
 import android.util.DisplayMetrics;
 import android.view.Display;
 import android.view.KeyEvent;
@@ -93,7 +98,7 @@ public class SpiegelService extends Service {
         }
         if (actief) return START_NOT_STICKY;
         actief = true;
-        startForeground(MELDING, melding(), ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION);
+        startForeground(MELDING, melding(), ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION | ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION);
         meld("Starten…");
         nu = this;
         draad = new HandlerThread("spiegel");
@@ -123,6 +128,30 @@ public class SpiegelService extends Service {
             .addAction(new Notification.Action.Builder(null, "Scherm licht", licht).build()).build();
     }
 
+    private final Rijden rijden = new Rijden();
+    private boolean zwartBeeld;
+    /** Alleen de snelheid wordt gebruikt. Er wordt geen plaats bewaard of verstuurd. */
+    private final LocationListener meter = new LocationListener() {
+        @Override public void onLocationChanged(Location l) {
+            if (l.hasSpeed()) rijden.meting(SystemClock.elapsedRealtime(), l.getSpeed());
+            kijkRijden();
+        }
+        @Override public void onProviderDisabled(String p) { fout("Gestopt, want locatie staat uit. Zet locatie aan en start opnieuw."); }
+        @Override public void onProviderEnabled(String p) { }
+        @Override public void onStatusChanged(String p, int s, Bundle b) { }
+    };
+
+    private void kijkRijden() {
+        if (gestopt || spoor == null || zwartBeeld == rijden.rijdt) return;
+        zwartBeeld = rijden.rijdt;
+        spoor.setEnabled(!zwartBeeld);                           // een uitgezet spoor stuurt zwart beeld
+        if (zwartBeeld) zwart.raak(Vingers.STOP, 0, 0, 0);
+        if (verbonden) meldVerbonden();
+        stand();
+    }
+
+    private void meldVerbonden() { meld(zwartBeeld ? "Beeld uit tijdens het rijden" : "Verbonden met de Tesla"); }
+
     private void begin(String code, Intent uitkomst) throws Exception {
         sleutel = new Sleutel(code);
         zwart = new Zwart(this, werk, this::stand);
@@ -137,6 +166,8 @@ public class SpiegelService extends Service {
             .setVideoDecoderFactory(new DefaultVideoDecoderFactory(egl.getEglBaseContext())).createPeerConnectionFactory();
         bron = fabriek.createVideoSource(true);
         spoor = fabriek.createVideoTrack("scherm", bron);
+
+        getSystemService(LocationManager.class).requestLocationUpdates(LocationManager.GPS_PROVIDER, 1000, 0, meter, draad.getLooper());
 
         // Zonder dit valt het scherm vanzelf uit, en dan stopt Android het delen
         wakker = getSystemService(PowerManager.class).newWakeLock(PowerManager.SCREEN_DIM_WAKE_LOCK, "tesla:spiegel");
@@ -198,6 +229,8 @@ public class SpiegelService extends Service {
             if (gestopt) return;
             if (verbonden) textuur.forceFrame();
             if (++tel % 4 == 0) zwart.hartslag();
+            rijden.klok(SystemClock.elapsedRealtime());
+            kijkRijden();
             werk.postDelayed(this, 500);
         }
     };
@@ -252,7 +285,7 @@ public class SpiegelService extends Service {
     private void stand() {
         if (!gestopt && zwart != null) zwart.zoek();
         if (gestopt || kanaal == null || kanaal.state() != DataChannel.State.OPEN) return;
-        String t = "{\"bediening\":" + zwart.kan() + ",\"donker\":" + zwart.uit + "}";
+        String t = "{\"bediening\":" + zwart.kan() + ",\"donker\":" + zwart.uit + ",\"rijdt\":" + zwartBeeld + "}";
         kanaal.send(new DataChannel.Buffer(ByteBuffer.wrap(t.getBytes(StandardCharsets.UTF_8)), false));
     }
 
@@ -276,7 +309,7 @@ public class SpiegelService extends Service {
     }
 
     private void opdracht(JSONObject j) {
-        if (gestopt || !verbonden) return;
+        if (gestopt || !verbonden || zwartBeeld) return;
         String t = j.optString("t");
         switch (t) {
             case "d", "u", "m" -> {
@@ -378,7 +411,7 @@ public class SpiegelService extends Service {
                 if (gestopt || !ronde.equals(id)) return;
                 verbonden = s == PeerConnection.PeerConnectionState.CONNECTED;
                 hapert = s == PeerConnection.PeerConnectionState.DISCONNECTED;
-                if (verbonden) { eerder = true; meld("Verbonden met de Tesla"); }
+                if (verbonden) { eerder = true; meldVerbonden(); }
                 else if (s == PeerConnection.PeerConnectionState.FAILED) { meld("Verbinding weg. Opnieuw zoeken…"); opnieuw(); }
                 else if (hapert) {
                     meld("Verbinding hapert…");
@@ -406,6 +439,7 @@ public class SpiegelService extends Service {
             werk.post(() -> {
                 gestopt = true;
                 nu = null;
+                getSystemService(LocationManager.class).removeUpdates(meter);
                 losLaten();
                 if (zwart != null) zwart.stop();
                 if (wakker != null && wakker.isHeld()) wakker.release();

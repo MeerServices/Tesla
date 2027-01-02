@@ -8,6 +8,7 @@ import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
 import android.content.pm.ResolveInfo;
 import android.graphics.drawable.Drawable;
+import android.location.LocationManager;
 import android.media.projection.MediaProjectionConfig;
 import android.media.projection.MediaProjectionManager;
 import android.net.Uri;
@@ -29,7 +30,7 @@ import java.util.List;
 import rikka.shizuku.Shizuku;
 
 public class MainActivity extends Activity {
-    private static final int ALLES = 1, MELDINGEN = 2, APP = 3;
+    private static final int ALLES = 1, MELDINGEN = 2, APP = 3, LOCATIE = 10;
     private static final String APPS = "apps", LAATSTE = "laatste";
     private TextView status;
     private EditText code;
@@ -49,7 +50,7 @@ public class MainActivity extends Activity {
         LinearLayout l = new LinearLayout(this);
         l.setOrientation(LinearLayout.VERTICAL);
         l.setPadding(r, r, r, r);
-        tekst(l, 26, "Tesla Spiegel 1.5");
+        tekst(l, 26, "Tesla Spiegel 1.6");
         LinearLayout twee = new LinearLayout(this);
         alles = groot(twee);
         alles.setText("Spiegel\nalles");
@@ -82,7 +83,7 @@ public class MainActivity extends Activity {
         shizukuKnop = new Button(this);
         shizukuKnop.setOnClickListener(v -> shizukuStap());
         l.addView(shizukuKnop);
-        tekst(l, 14, "Ook bij Spiegel app is je hele scherm in de auto te zien, dus ook meldingen en andere apps die je opent. Geluid gaat via bluetooth. Gebruik dit alleen als je geparkeerd staat.");
+        tekst(l, 14, "Ook bij Spiegel app is je hele scherm in de auto te zien, dus ook meldingen en andere apps die je opent. Geluid gaat via bluetooth. Rijd je, dan gaat het beeld in de auto vanzelf uit. Daarvoor meet de app je snelheid via de locatie. Die wordt niet bewaard of verstuurd.");
         ScrollView s = new ScrollView(this);
         s.setFitsSystemWindows(true);
         s.addView(l);
@@ -230,10 +231,25 @@ public class MainActivity extends Activity {
 
     private void start(int soort) {
         if (SpiegelService.actief) { if (soort == APP) open(laatste()); return; }
+        if (checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(new String[] { Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION }, LOCATIE + soort);
+            return;
+        }
+        if (!getSystemService(LocationManager.class).isProviderEnabled(LocationManager.GPS_PROVIDER)) {
+            status.setText("Zet eerst locatie aan op je telefoon. Die is nodig om je snelheid te meten.");
+            return;
+        }
         String c = Sleutel.schoon(code.getText().toString());
         if (c.length() != 10) { status.setText("De koppelcode heeft 10 tekens."); return; }
         bewaard.edit().putString("code", c.substring(0, 5) + "-" + c.substring(5)).apply();
         startActivityForResult(vraag(), soort);
+    }
+
+    @Override public void onRequestPermissionsResult(int verzoek, String[] wat, int[] uitkomst) {
+        super.onRequestPermissionsResult(verzoek, wat, uitkomst);
+        if (verzoek < LOCATIE || uitkomst.length == 0) return;
+        if (checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED) start(verzoek - LOCATIE);
+        else status.setText("Geef Tesla Spiegel toegang tot je exacte locatie via Instellingen, Apps, Tesla Spiegel, Rechten. Die is nodig om je snelheid te meten.");
     }
 
     @Override protected void onActivityResult(int verzoek, int uitkomst, Intent data) {

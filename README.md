@@ -5,4 +5,4 @@
 3. Android Auto: nog te maken
 
 De kennismaking loopt versleuteld via openbare MQTT-servers, het beeld gaat rechtstreeks via WebRTC.
-Alleen gebruiken als de auto geparkeerd staat.
+Alleen gebruiken als de auto stilstaat. De app meet de snelheid en zet het beeld uit zodra de auto rijdt.

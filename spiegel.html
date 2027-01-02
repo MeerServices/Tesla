@@ -20,6 +20,8 @@ svg{width:28px;height:28px;fill:none;stroke:currentColor;stroke-width:1.8;stroke
 #cijfers{position:absolute;left:0;top:0;margin:0;padding:6px 14px;background:rgba(16,23,22,.85);color:#eaf1ef}
 #tip{position:absolute;left:5%;right:5%;bottom:110px;margin:0;padding:16px 20px;border-radius:14px;background:#1a2422;border:1px solid #63d2ba;color:#eaf1ef}
 #cijfers,#servers{font-size:18px;font-variant-numeric:tabular-nums}
+#rijdt{position:fixed;inset:0;background:#000;color:#fff;font-size:28px;text-align:center;padding:30vh 10vw 0;z-index:9}
+#rijdt[hidden]{display:none}
 </style>
 </head>
 <body>
@@ -34,11 +36,12 @@ svg{width:28px;height:28px;fill:none;stroke:currentColor;stroke-width:1.8;stroke
     <li>Typ daar deze koppelcode. Dat hoeft maar een keer.</li>
     <li>Tik op Spiegel alles of op Spiegel app.</li>
   </ol>
-  <p>Gebruik dit alleen als je geparkeerd staat.</p>
+  <p>Gebruik dit alleen als je stilstaat. Rijd je, dan gaat het beeld uit.</p>
   <button id="nieuw">Nieuwe koppelcode</button><a class="knop" href="./">Startscherm</a>
   <p id="servers"></p>
-  <p>Versie 1.5</p>
+  <p>Versie 1.6</p>
 </div>
+<div id="rijdt" role="status" hidden>Beeld uit tijdens het rijden. Sta je stil, dan komt het vanzelf terug.</div>
 <p id="cijfers" hidden></p>
 <p id="tip" role="status" hidden></p>
 <div id="balk" hidden>
@@ -134,7 +137,7 @@ async function openMaken(k, t) {
 let kanaal = null, stand = {};
 let pc = null, ronde = "", beantwoord = "", aanbod = null, k = null, routes = [];
 async function post(obj) { const t = await dicht(k, obj); routes.forEach(f => f(k.kanaal + "/tel", t)); }
-function wacht(t) { $("wacht").hidden = false; $("balk").hidden = true; vingers.clear(); zeg(t); }
+function wacht(t) { $("rijdt").hidden = true; $("wacht").hidden = false; $("balk").hidden = true; vingers.clear(); zeg(t); }
 async function ontvang(t) {
   let m; try { m = await openMaken(k, t); } catch (e) { return; }
   if (m.soort === "hallo") {
@@ -149,7 +152,7 @@ async function ontvang(t) {
 async function bied() {
   if (pc) pc.close();
   aanbod = null; const id = ronde, p = pc = new RTCPeerConnection({ iceServers: [] }), tr = p.addTransceiver("video", { direction: "recvonly" });
-  stand = {}; kanaal = p.createDataChannel("bediening"); kanaal.onmessage = e => { try { stand = JSON.parse(e.data); } catch (x) {} $("donker").setAttribute("aria-pressed", !!stand.donker); };
+  stand = {}; $("rijdt").hidden = true; kanaal = p.createDataChannel("bediening"); kanaal.onmessage = e => { try { stand = JSON.parse(e.data); } catch (x) {} $("donker").setAttribute("aria-pressed", !!stand.donker); $("rijdt").hidden = !stand.rijdt; if (stand.rijdt) vingers.clear(); };
   wacht("Telefoon gevonden. Verbinden…");
   try {
     const c = RTCRtpReceiver.getCapabilities("video").codecs, h = x => /h264/i.test(x.mimeType);
@@ -178,7 +181,7 @@ const vingers = new Map();
 let gepland = false, tipTijd = 0;
 function tip(t) { $("tip").textContent = t; $("tip").hidden = false; clearTimeout(tipTijd); tipTijd = setTimeout(() => $("tip").hidden = true, 6000); }
 function zend(o) {
-  if (!kanaal || kanaal.readyState !== "open") return false;
+  if (!kanaal || kanaal.readyState !== "open" || stand.rijdt) return false;
   if (!stand.bediening) { if (o.t !== "m" && o.t !== "u") tip("Aanraken staat nog uit. Start Shizuku op je telefoon en geef in Tesla Spiegel toestemming."); return false; }
   kanaal.send(JSON.stringify(o)); return true;
 }
