@@ -32,12 +32,12 @@ svg{width:28px;height:28px;fill:none;stroke:currentColor;stroke-width:1.8;stroke
     <li>Verbind de Tesla met de hotspot van je telefoon.</li>
     <li>Open de app Tesla Spiegel op je telefoon.</li>
     <li>Typ daar deze koppelcode. Dat hoeft maar een keer.</li>
-    <li>Tik op Start en kies het hele scherm.</li>
+    <li>Tik op Spiegel alles of op Spiegel app.</li>
   </ol>
   <p>Gebruik dit alleen als je geparkeerd staat.</p>
   <button id="nieuw">Nieuwe koppelcode</button><a class="knop" href="./">Startscherm</a>
   <p id="servers"></p>
-  <p>Versie 1.3</p>
+  <p>Versie 1.4</p>
 </div>
 <p id="cijfers" hidden></p>
 <p id="tip" role="status" hidden></p>
@@ -136,7 +136,7 @@ async function ontvang(t) {
     else if (aanbod && pc.signalingState === "have-local-offer") post(aanbod);
   } else if (m.id !== ronde || !pc) return;
   else if (m.soort === "antwoord" && pc.signalingState === "have-local-offer") pc.setRemoteDescription({ type: "answer", sdp: m.sdp }).catch(e => wacht("Mislukt: " + e.message));
-  else if (m.soort === "stop") { pc.close(); pc = null; wacht("Je telefoon is gestopt. Tik daar op Start om verder te gaan."); }
+  else if (m.soort === "stop") { pc.close(); pc = null; wacht("Je telefoon is gestopt. Start het spiegelen daar opnieuw."); }
 }
 async function bied() {
   if (pc) pc.close();

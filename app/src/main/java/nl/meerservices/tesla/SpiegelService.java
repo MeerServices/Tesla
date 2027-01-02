@@ -142,7 +142,7 @@ public class SpiegelService extends Service {
         wakker.acquire(6 * 60 * 60 * 1000L);
         projectie = getSystemService(MediaProjectionManager.class).getMediaProjection(Activity.RESULT_OK, uitkomst);
         projectie.registerCallback(new MediaProjection.Callback() {
-            @Override public void onStop() { if (!gestopt) fout("Gestopt. Android stopt het delen als je de telefoon vergrendelt. Tik weer op Start."); }
+            @Override public void onStop() { if (!gestopt) fout("Gestopt. Android stopt het delen als je de telefoon vergrendelt. Start het spiegelen opnieuw."); }
             @Override public void onCapturedContentResize(int b, int h) { maat(b, h); }
         }, werk);
         textuur = SurfaceTextureHelper.create("schermbeeld", egl.getEglBaseContext());
